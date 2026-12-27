@@ -1,0 +1,268 @@
+"""A simulated person who follows the session's prompts, for `--sim` and the tests.
+
+They know their own truth (`truth`), worked out from how they were told to move and not
+from what the exercises counted, so the two can be compared."""
+import math
+
+import numpy as np
+
+import config as C
+import pose as P
+from pose import Frame
+
+FPS = 30
+FLOOR = 0.82
+LEG = 0.30                          # hip to ankle, picture heights
+SHANK = THIGH = LEG / 2
+TORSO = 0.20
+CHAIR_X = 0.45
+LINE = LEG / 0.9 * 3.0              # 3 m, if a leg is 0.9 m
+
+
+class SimVoice:
+    """Silent voice that takes as long as real speech, on the simulated clock."""
+
+    def __init__(self):
+        self.now = self.until = 0.0
+        self.said = []
+
+    @property
+    def speaking(self):
+        return self.now < self.until
+
+    @property
+    def line(self):
+        """(what's being said, seconds into it)"""
+        return (self.said[-1][1], self.now - self.said[-1][0]) if self.speaking and self.said else ("", 0.0)
+
+    def say(self, text):
+        self.said.append((self.now, text))
+        self.until = max(self.until, self.now) + 0.3 + len(text) / 15
+
+    def hush(self):
+        self.until = self.now
+
+
+class SimPerson:
+    def __init__(self, stand_period=2.5, tug_seconds=10.4, step_rate=0.8, knee_lift=0.7,
+                 count_slowdown=0.8, balance_break=None, cover_at=None, noise=0.0012, seed=1,
+                 legs_visible=True, arms=(165, 150), turn_seconds=(4.0, 5.0), back_mistaken=False,
+                 reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
+        self.legs_visible = legs_visible        # False = the picture stops below the hips
+        self.arms = arms                        # highest left, right arm angle
+        self.turn_seconds = turn_seconds        # full circle to the right, left
+        self.back_mistaken = back_mistaken      # pose model labels a back as a front
+        self.reach = reach                      # torso-lengths
+        self.step_on_first_reach = step_on_first_reach
+        self.misheard = stands_when_asked_to_sit
+        self.arm = (0.0, 0.0)
+        self.yaw = 0.0
+        self.trunk = 0.0                        # sideways lean
+        self.stand_period = stand_period        # seconds per chair stand
+        self.tug_seconds = tug_seconds          # "Go" to seated
+        self.step_rate = step_rate              # right steps per second
+        self.knee_lift = knee_lift              # 1 = knee level with hip
+        self.count_slowdown = count_slowdown    # pace while counting back
+        self.balance_break = balance_break      # (stage 0-3, seconds into the hold)
+        self.cover_at = cover_at                # (step name, seconds into it, for how long)
+        self.noise = noise
+        self.rng = np.random.default_rng(seed)
+        self.t = 0.0
+        self.rise = 1.0
+        self.lift = [0.0, 0.0]                  # left, right knee lift
+        self.covered_until = None
+        self.truth = {}
+
+    # ---- source interface
+    def read(self, session):
+        self.t = round(self.t + 1 / FPS, 5)
+        covered = self._covered(session)
+        kp = None if covered else self._body(session).round(5)
+        light = (4.0, 2.0) if covered else (120.0, 50.0)
+        return Frame(t=self.t, kp=kp, brightness=light[0], contrast=light[1])
+
+    def _covered(self, session):
+        step = session.step
+        if self.covered_until is not None and self.t < self.covered_until:
+            return True
+        if self.cover_at and step.name == self.cover_at[0] and step.phase == "running" \
+                and getattr(step, "t0", None) is not None and self.t - step.t0 >= self.cover_at[1]:
+            self.covered_until = self.t + self.cover_at[2]
+            self.cover_at = None
+            return True
+        if step.name == "uncover":
+            return session.step_age(self.t) < 1.5           # takes a moment to reach the camera
+        if step.name == "cover":
+            return session.step_age(self.t) > 2.0
+        return step.name == "idle"
+
+    # ---- what the body does
+    def _towards(self, target, speed=1.2):
+        step = speed / FPS
+        self.rise += float(np.clip(target - self.rise, -step, step))
+
+    def _body(self, session):
+        step = session.step
+        running = step.phase == "running" and not session.paused and step.name != "rest"
+        # Resting, they get into place for whatever is next
+        name = session.plan[session.i].name if step.name == "rest" else step.name
+        self.lift, self.arm, self.yaw, self.trunk = [0.0, 0.0], (0.0, 0.0), 0.0, 0.0
+        dx = 0.0
+        sitting = name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand")
+        if step.name == "sit" and self.misheard:
+            sitting = False
+        if step.name == "stand" and step.phase == "outro" and step.go_back:
+            self.misheard = False
+        if running and step.name in ("chair_stand", "five_stand"):
+            self.rise = self._chair(self.t - step.t0)
+        elif running and step.name == "tug":
+            self.rise, dx = self._tug(self.t - step.t0)
+        else:
+            self._towards(0.0 if sitting else 1.0)
+        if name == "reach":
+            return self._hide(self._side(1.0, 0.0, self._reach(step) if running else None))
+        if session.space == "large" and name in ("idle", "uncover", "sit", "stand", "chair_stand", "tug"):
+            return self._hide(self._side(self.rise, dx))
+        if running and step.name in ("step_test", "dual_task"):
+            self._march(step)
+        if running and step.name == "arm_raise":
+            tau = self.t - step.t0
+            share = min(max((tau - 0.5) / 2, 0), 1) * min(max((6.5 - tau) / 2, 0), 1)
+            self.truth["arm_raise"] = self.arms
+            self.arm = tuple(a * share for a in self.arms)
+        if running and step.name == "turn":
+            self.yaw = self._turn(step)
+        return self._hide(self._front(*self._feet(step) if step.name == "balance" else (0.0, 0.0)))
+
+    def _hide(self, kp):
+        if not self.legs_visible:
+            kp[P.L_KNEE:, 2] = 0.0
+        return kp
+
+    def _turn(self, step):
+        self.truth["turn"] = self.turn_seconds
+        if step.go_t is None or step.sub not in ("turning", "lost"):
+            return 0.0
+        share = (self.t - step.go_t - 0.5) / self.turn_seconds[min(len(step.times), 1)]
+        return 2 * math.pi * min(max(share, 0.0), 1.0)
+
+    def _reach(self, step):
+        """(hand, shoulder, hip) travel in picture heights, or None for arm down."""
+        if step.sub == "tell":
+            return None
+        if step.sub == "arm":
+            return 0.0, 0.0, 0.0
+        tau = self.t - step.asked
+        share = min(max((tau - 0.5) / 1.5, 0), 1) * min(max((4.5 - tau) / 1.5, 0), 1)
+        stepping = self.step_on_first_reach and step.redos == 0
+        self.truth["reach"] = self.reach
+        return tuple(TORSO * share * x for x in
+                     (self.reach, self.reach * 0.7, 0.5 if stepping else -0.1))
+
+    def _chair(self, tau):
+        # Halfway up in stand k is at (k + 1/4) periods; it counts if that's before time runs out
+        # The fifth stand passes 90% of the way up this far in
+        self.truth["five_stand"] = (4 + math.asin(math.sqrt(C.FIVE_END_AT)) / math.pi) * self.stand_period
+        self.truth["chair_stand"] = math.ceil(C.CHAIR_S / self.stand_period - 0.25)
+        return math.sin(math.pi * tau / self.stand_period) ** 2
+
+    def _tug(self, tau):
+        self.truth["tug"] = self.tug_seconds
+        up, total = 1.3, self.tug_seconds
+        if tau >= total:
+            return 0.0, 0.0
+        if tau < up:
+            return math.sin(math.pi / 2 * tau / up), 0.0
+        if tau > total - up:
+            return math.sin(math.pi / 2 * (total - tau) / up), 0.0
+        half = (total - 2 * up) / 2
+        return 1.0, LINE * (1 - abs(tau - up - half) / half)
+
+    def _march(self, step):
+        rate, seconds, down = self.step_rate, C.STEP_S, C.KNEE_DOWN_AT
+        if step.name == "dual_task":
+            if step.waiting:
+                return
+            rate *= self.count_slowdown if step.part else 1
+        tau = self.t - step.t0
+        self.lift = [self.knee_lift * math.cos(math.pi * rate * tau) ** 2 * min(tau * 2, 1),
+                     self.knee_lift * math.sin(math.pi * rate * tau) ** 2]
+        # The trunk moves over whichever leg is standing: once each way per right step
+        self.trunk = -0.05 * TORSO * math.cos(2 * math.pi * rate * tau) if rate else 0.0
+        if step.name == "step_test":
+            self.truth["swings"] = rate * seconds
+            # Where in the cycle the knee drops back past halfway-down
+            if self.knee_lift >= C.KNEE_UP_AT:
+                phase = 1 - math.asin(math.sqrt(down / self.knee_lift)) / math.pi
+                self.truth["step_test"] = math.floor(rate * seconds - phase) + 1
+            else:
+                self.truth["step_test"] = 0
+
+    def _feet(self, step):
+        """(sideways foot slip, lifted foot height) for the balance test."""
+        lifted = 0.06 if step.stage == 3 and step.phase != "intro" else 0.0
+        if self.balance_break and step.sub == "hold" and step.stage == self.balance_break[0]:
+            self.truth["balance_break"] = self.balance_break[1]
+            if self.t - step.hold_t0 >= self.balance_break[1]:
+                if not self.legs_visible:
+                    self.trunk = 0.4 * TORSO             # catching themselves moves the whole body
+                return (0.0, 0.0) if step.stage == 3 else (0.08, 0.0)
+        return 0.0, lifted
+
+    # ---- drawing the joints
+    def _finish(self, pts):
+        kp = np.zeros((33, 3))
+        kp[:, :2] = pts[P.NOSE]
+        for i, xy in pts.items():
+            kp[i, :2] = xy
+        kp[:, :2] += self.rng.normal(0, self.noise, (33, 2))
+        kp[:, 2] = 0.95
+        return kp
+
+    def _side(self, rise, dx, reach=None):
+        knee = np.array([CHAIR_X + THIGH + dx, FLOOR - SHANK])
+        bend = math.asin(min(max(rise, 0.0), 1.0))          # thigh angle: 0 = level, 90 degrees = upright
+        hip = knee + THIGH * np.array([-math.cos(bend), -math.sin(bend)])
+        shoulder = hip + [0.0, -TORSO]
+        ankle = np.array([knee[0], FLOOR])
+        hand, elbow = shoulder + [0.08, 0.04], shoulder + [0.03, 0.09]
+        if reach is not None:
+            hand = shoulder + [0.24 + reach[0], 0.0]
+            elbow = shoulder + [0.12 + reach[0], 0.0]
+            shoulder = shoulder + [reach[1], 0.0]
+            hip = hip + [reach[2], 0.0]
+        pts = {P.NOSE: shoulder + [0.03, -0.08]}
+        for off, (s, e, w, h, k, a, heel, toe) in (
+                (0.0, (P.L_SHOULDER, P.L_ELBOW, P.L_WRIST, P.L_HIP, P.L_KNEE, P.L_ANKLE, P.L_HEEL, P.L_TOE)),
+                (0.006, (P.R_SHOULDER, P.R_ELBOW, P.R_WRIST, P.R_HIP, P.R_KNEE, P.R_ANKLE, P.R_HEEL, P.R_TOE))):
+            o = np.array([off, 0.0])
+            pts.update({s: shoulder + o, e: elbow + o, w: hand + o,
+                        h: hip + o, k: knee + o, a: ankle + o, heel: ankle + [-0.01, 0.015] + o,
+                        toe: ankle + [0.05, 0.02] + o})
+        return self._finish(pts)
+
+    def _front(self, slip, lifted):
+        cx = 0.89 + self.trunk
+        hip_y = FLOOR - SHANK - THIGH * self.rise         # knees point at the camera when seated
+        turn = math.cos(self.yaw)
+        if self.back_mistaken:
+            turn = abs(turn)
+        wide = 0.07 * turn                                # half the shoulder width, as seen
+        pts = {P.NOSE: np.array([cx, hip_y - TORSO - 0.08])}
+        # Facing the camera, the person's left is at the larger x
+        for side, sign, (s, e, w, h, k, a, heel, toe) in (
+                (0, 1, (P.L_SHOULDER, P.L_ELBOW, P.L_WRIST, P.L_HIP, P.L_KNEE, P.L_ANKLE, P.L_HEEL, P.L_TOE)),
+                (1, -1, (P.R_SHOULDER, P.R_ELBOW, P.R_WRIST, P.R_HIP, P.R_KNEE, P.R_ANKLE, P.R_HEEL, P.R_TOE))):
+            up = self.lift[side] * THIGH + (lifted if side == 1 else 0.0)
+            foot = np.array([0.89 + sign * 0.03 + (slip if side == 0 else 0.0), FLOOR - up])
+            angle = math.radians(self.arm[side])
+            along = np.array([sign * math.sin(angle), math.cos(angle)])
+            top = np.array([cx + sign * wide, hip_y - TORSO])
+            pts.update({s: top, e: top + 0.10 * along, w: top + 0.19 * along,
+                        h: np.array([cx + sign * 0.035 * turn, hip_y]),
+                        k: np.array([0.89 + sign * 0.033, FLOOR - SHANK - up]),
+                        a: foot, heel: foot + [0, 0.012], toe: foot + [sign * 0.012, 0.03]})
+        return self._finish(pts)
+
+    def close(self):
+        pass

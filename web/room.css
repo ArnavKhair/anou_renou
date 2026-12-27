@@ -1,0 +1,79 @@
+/* The living room around the TV. Laid out on a fixed 128 x 82 rem picture that shrinks to fit the window. */
+:root { font-size: min(.78125vw, 1.21951vh); }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+body { --glow: #ffd1b3; display: grid; place-items: center; background: linear-gradient(#c7bdb6 0 62%, #a98f7c 62%); color: #3f3734; font: 500 1.5rem/1.3 var(--font); user-select: none; }
+body:is([data-scene=ready], [data-scene=go], [data-scene=done]) { --glow: #4ba2b1; }
+body[data-scene=rest] { --glow: #b3eef8; }
+body[data-scene=paused] { --glow: #f4863f; }
+#room { position: relative; width: 128rem; height: 82rem; }
+#room > * { position: absolute; }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: .3rem solid #6c2b00; outline-offset: .3rem; }
+
+/* wall and table run on past the edges, whatever the window's shape */
+#wall { left: -100vw; right: -100vw; top: -100vh; bottom: 31.2rem; background: #c7bdb6; }
+#wall::after { content: ""; position: absolute; left: 50%; bottom: -10rem; width: 130rem; height: 80rem; margin-left: -65rem; background: radial-gradient(closest-side, var(--glow), transparent); opacity: .55; transition: background .5s; }
+#table { left: -100vw; right: -100vw; top: 50.8rem; bottom: -100vh; background: linear-gradient(#b89d89, #9c806c 34rem); border-top: .5rem solid #c9b09d; }
+
+/* ---- the TV: an object with a frame, on its own feet */
+#set { left: 22rem; top: 2.4rem; width: 84rem; }
+#frame { padding: .9rem .9rem 1.5rem; border-radius: 1rem; background: #1d1917; box-shadow: 0 1.6rem 3rem rgba(40, 25, 15, .38), inset 0 0 0 .12rem #4a413c; }
+#tv { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; pointer-events: none; }
+.leg { position: absolute; bottom: -2.4rem; width: 9rem; height: 2.5rem; background: #1d1917; clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
+.leg:nth-of-type(1) { left: 11rem; } .leg:nth-of-type(2) { right: 11rem; }
+#set { z-index: 1; }
+
+/* ---- Renou: in front of the TV, nearer to us. Head with the camera, sloping deck with the buttons */
+#renou { left: 37rem; top: 55rem; width: 54rem; z-index: 2; filter: drop-shadow(0 1.2rem 1.1rem rgba(50, 28, 12, .42)); }
+.head { position: relative; width: 45rem; height: 7.4rem; margin: 0 auto; padding: 0 2.6rem; display: flex; align-items: center; justify-content: space-between; border-radius: 3.4rem 3.4rem 0 0; background: linear-gradient(#ffffff, #efe8e3); }
+.head .eye { position: absolute; left: 50%; top: 1.25rem; font-size: .74rem; transform: translateX(-50%); }
+.grille { width: 9rem; height: 3.2rem; background: radial-gradient(circle, #837871 .22rem, transparent .25rem) 0 0 / 1rem 1rem; }
+#mic { width: 9rem; display: flex; align-items: center; justify-content: flex-end; gap: .6rem; font-size: 1.25rem; line-height: 1; white-space: nowrap; color: #564c47; }
+#mic i { width: .9rem; height: .9rem; border-radius: 50%; background: #b0a59e; flex: none; }
+#mic.on i { background: #f4863f; box-shadow: 0 0 .7rem #f4863f; }
+.deck { position: relative; height: 18.6rem; display: grid; grid-template-columns: 11rem 17rem 10rem 10rem; justify-content: space-between; align-items: center; padding: 0 2.4rem 1rem 2rem;
+  background: linear-gradient(#f4ede8, #e3dad3); border-radius: 2.6rem 2.6rem 3.2rem 3.2rem; border-top: .14rem solid #ffffff; box-shadow: inset 0 -.9rem 0 #c7bdb6; }
+.key { position: relative; display: grid; justify-items: center; gap: 1.1rem; }
+.key span { font-size: 1.6rem; line-height: 1; font-weight: 700; color: #6c2b00; white-space: nowrap; }
+.key button { width: 7rem; height: 5.6rem; border-radius: 1.5rem; display: grid; place-items: center; background: #ffffff; color: #6c2b00;
+  box-shadow: 0 .65rem 0 #b0a59e, 0 .9rem .8rem rgba(63, 55, 52, .4), 0 .3rem 0 .45rem #cfc5be; transition: transform .07s, box-shadow .07s; }
+.key button svg { width: 2.5rem; height: 2.5rem; fill: currentColor; pointer-events: none; }
+.key button:active, .key button.down { transform: translateY(.5rem); box-shadow: 0 .15rem 0 #b0a59e, 0 .2rem .3rem rgba(63, 55, 52, .4), 0 -.2rem 0 .45rem #cfc5be; }
+.key.lit:not(.space) button { box-shadow: 0 .65rem 0 #b0a59e, 0 .9rem .8rem rgba(63, 55, 52, .4), 0 .3rem 0 .45rem #4ba2b1; }
+.key.lit:not(.space) button:is(:active, .down) { box-shadow: 0 .15rem 0 #b0a59e, 0 .2rem .3rem rgba(63, 55, 52, .4), 0 -.2rem 0 .45rem #4ba2b1; }
+.key:not(.lit) button { cursor: default; }
+/* Finish is kept apart from the rest, so it isn't pressed by accident */
+.key.end { padding-right: 2.4rem; border-right: .14rem solid #cfc5be; }
+.key.space { place-items: center; width: 16.4rem; height: 16.4rem; }
+.halo { position: absolute; inset: 0; border-radius: 50%; background: #3f3734; }
+.halo b { border-width: .42rem; opacity: .3; transition: opacity .4s, border-color .4s; }
+.halo b:nth-child(1), .halo b:nth-child(2), .halo b:nth-child(5) { display: none; }
+.halo b:nth-child(3) { width: 80%; height: 80%; } .halo b:nth-child(4) { width: 92%; height: 92%; }
+.lit .halo b { opacity: 1; }
+[data-scene=idle] .halo b { animation: glow 2.6s infinite ease-in-out; } [data-scene=idle] .halo b:nth-child(4) { animation-delay: .35s; }
+@keyframes glow { 50% { opacity: .35; } }
+.key.space button { position: relative; width: 10.8rem; height: 10.8rem; border-radius: 50%; background: radial-gradient(circle at 50% 28%, #ffaf7a, #f4863f 62%); box-shadow: 0 .75rem 0 #b05215, 0 1.1rem 1rem rgba(0, 0, 0, .45); margin-top: -.6rem; }
+.key.space button svg { width: 4.6rem; height: 4.6rem; }
+.key.space button:is(:active, .down) { transform: translateY(.6rem); box-shadow: 0 .15rem 0 #b05215, 0 .3rem .4rem rgba(0, 0, 0, .45); }
+
+/* ---- notes about the prototype: on the table, not part of the product */
+aside h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; margin-bottom: 1rem; }
+aside { color: #2b1206; }
+#say { left: 96rem; top: 57rem; width: 28rem; z-index: 2; }
+#say.none { visibility: hidden; }
+#say ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .9rem; }
+#say button { background: #fff3ec; color: #6c2b00; font-size: 1.7rem; line-height: 1; font-weight: 700; padding: 1rem 1.5rem; border-radius: 1.6rem 1.6rem .3rem 1.6rem; }
+#say button:active { transform: scale(.95); }
+#say p { font-size: 1.3rem; margin-top: 1rem; }
+#notes { left: 5rem; top: 57rem; width: 26rem; z-index: 2; }
+#notes dl { display: grid; grid-template-columns: 5.4rem 1fr; gap: .45rem 1rem; font-size: 1.4rem; line-height: 1.3; }
+#notes dt { font-weight: 700; }
+#gone { inset: 0; z-index: 3; display: grid; place-items: center; background: rgba(63, 55, 52, .93); color: #ffffff; font-size: 2.6rem; }
+
+/* ---- a real TV is connected */
+.no-tv :is(#set, #wall, .f) { display: none; }
+.no-tv #table { top: -100vh; border: 0; background: #b89d89; }
+.no-tv #renou { top: 14rem; left: 23.5rem; transform: scale(1.5); transform-origin: top left; }
+.no-tv #notes { top: 60rem; left: 23.5rem; width: 34rem; } .no-tv #say { top: 60rem; left: 66rem; width: 40rem; }

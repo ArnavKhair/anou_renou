@@ -1,0 +1,11 @@
+# Python 3.11 or 3.12. opencv-contrib-python, not opencv-python: MediaPipe depends on it and the two clash.
+mediapipe>=1.0,<2
+opencv-contrib-python
+numpy
+pillow
+sounddevice
+openwakeword==0.6.0
+onnxruntime
+vosk
+pytest
+# Optional chair check:  pip install ultralytics

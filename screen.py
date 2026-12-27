@@ -1,0 +1,132 @@
+"""Turns the session into one plain dictionary per frame: everything the screen needs and
+nothing about how it's drawn. The pages in `web/` draw it: `index.html` is the TV, `room.html` is Renou."""
+import re
+
+import config as C
+import exercises
+
+SETUP = ("sit", "stand", "face")
+
+
+def scene(session, speaking):
+    """Which of the few screens this is. The page picks its colours and layout from it."""
+    step = session.step
+    if session.paused:
+        return "paused"
+    if step.name in SETUP:
+        return "setup"
+    if step.name not in exercises.ALL:
+        return step.name                       # idle, uncover, rest, results, cover
+    if step.phase in ("intro", "listen"):
+        return "learn" if speaking or step.phase == "intro" else "place"
+    return {"ready": "ready", "running": "go", "outro": "done"}[step.phase]
+
+
+def sentence(text, age):
+    """The sentence being said `age` seconds into a line, so captions keep up with the voice."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    said = max(age - 0.4, 0.0) * 15 * C.SAY_RATE / 165        # characters; `say` needs a moment to start
+    for part in parts:
+        said -= len(part) + 1
+        if said < 0:
+            return part.strip()
+    return parts[-1].strip()
+
+
+def rail(session):
+    """[[title, "done" | "skipped" | "now" | "next"]] for the exercises."""
+    out = []
+    for i, cls in enumerate(session.plan):
+        if cls.name not in exercises.ALL:
+            continue
+        if cls.name in session.results:
+            state = "done" if session.results[cls.name] else "skipped"
+        else:
+            state = "now" if i == session.i else "next"
+        out.append([cls.title, state])
+    return out
+
+
+def caption(session, name, line, age):
+    """The one instruction on screen."""
+    step = session.step
+    if name == "done":
+        return step.hud.caption
+    if name in ("learn", "uncover", "cover", "results") and line:
+        return sentence(line, age)
+    if name == "learn":                        # the instant before the voice starts
+        return sentence(step.hud.caption, 0)
+    if name == "results":
+        return ""
+    if name == "place":                        # the talking is over: either fix something or hold on
+        return step.hud.hint or "That's it. Stay like that."
+    if name == "ready":
+        return "Ready?"
+    if name == "go" and step.hud.caption == step.intro:      # the first instant, before the exercise has its say
+        return "Go!" if step.go else "Ready?"
+    return step.hud.caption
+
+
+def buttons(session, name):
+    """What can be done right now: (Renou's big button, the rest), each [label, key].
+    The label is what's written on the TV, what to say out loud, and, for the small ones, what's
+    printed on the button. "Foot moved" has no button: the helper is beside the person, not at Renou."""
+    small = []
+    if name == "idle":
+        return ["Start", "space"], small
+    if name == "uncover":
+        return None, [["Finish", "end"]]
+    if name in ("cover", "done"):
+        return None, small
+    if name == "results":
+        return ["Done", "space"], small
+    if name == "rest":
+        return ["Start now", "space"], [["More rest", "more"], ["Finish", "end"]]
+    if name == "go" and session.step.name == "balance" and session.step.sub == "hold":
+        small.append(["Foot moved", "foot"])
+    small += [["Skip", "skip"], ["Finish", "end"]]
+    return ["Carry on" if name == "paused" else "Pause", "space"], small
+
+
+def commands(session, speaking):
+    """{what someone might say: [label, key]}, only for what can be done right now. So a second
+    "pause" while paused does nothing, although the big button would carry on."""
+    name = scene(session, speaking)
+    if name == "idle":
+        return {C.WAKE_PHRASE.lower(): [C.WAKE_PHRASE, "wake"]}
+    big, small = buttons(session, name)
+    return {phrase: [label, key] for label, key in ([big] if big else []) + small
+            for phrase in (label.lower(), *C.ALSO_SAY[label])}
+
+
+def state(frame, session, voice, sim=False, listening=False, commanding=False, last=(0, "", "")):
+    """`listening`: the wake word works. `commanding`: spoken commands work.
+    `last`: (how many so far, key, words) for the last button or command, so the screens can react."""
+    speaking = voice.speaking
+    line, age = voice.line
+    name, step, hud = scene(session, speaking), session.step, session.step.hud
+    big, small = buttons(session, name)
+    hint = hud.hint.split(".   ")[0]           # what the helper can do is in the list of commands
+    showing = session.in_exercise and not frame.covered
+    out = {
+        "scene": name, "step": step.name, "title": step.title,
+        "t": frame.t, "sim": sim, "listening": listening, "speaking": speaking,
+        "covered": bool(frame.covered), "why_paused": session.paused,
+        "caption": caption(session, name, line, age),
+        "hint": "" if name == "place" or hud.clock else hint,
+        "big": hud.big, "unit": hud.unit, "about": hud.about, "clock": hud.clock,
+        "progress": hud.progress, "live": hud.live, "legs": hud.legs,
+        "guide_y": hud.guide_y, "rail": rail(session),
+        "button": big, "small": small, "commanding": commanding, "last": last,
+        "mirror": C.MIRROR, "aspect": round(frame.aspect, 4),
+        "kp": [[round(float(v), 4) for v in p] for p in frame.kp] if showing and frame.kp is not None else None,
+    }
+    if name == "rest":
+        out["next"] = step.upcoming.name
+    if name == "idle":
+        out["wake"] = C.WAKE_PHRASE if listening else ""
+    if name == "results":
+        out["rows"] = [[*row, trend] for row, trend in zip(session.rows, session.trends)]
+    if name == "go" and step.t0 is not None:
+        out["since_go"] = round(frame.t - step.t0, 2)
+    return out

@@ -1,0 +1,583 @@
+"""Renou Level 1. One session: wake -> uncover -> calibrate -> exercises, with rests -> results -> cover.
+
+    python app.py --sim                              simulated person, no camera or mic
+    python app.py --participant P01                  the real thing, small space
+    python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
+    python app.py --participant P01 --space large    with a 3 m walk, side on
+    python app.py --participant P01 --record runs/p01-try1.jsonl
+    python app.py --replay runs/p01-try1.jsonl       re-run the logic on a recording
+
+Renou is controlled by its buttons or by voice; nothing on the TV can be clicked. On a Mac, keys stand
+in for the buttons: space start/pause/carry on, s skip, m more rest, Esc finish and show results,
+b a foot moved (helper, during balance), f TV full screen, q quit
+"""
+import argparse
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+import config as C
+import exercises
+import results as R
+from calibrate import Calibration, FaceCalibration, SitCalibration, StandCalibration
+from exercises.base import Step
+from pose import Frame
+from screen import commands
+
+SPACE, SKIP, END, WAKE, FOOT, MORE = "space", "skip", "end", "wake", "foot", "more"
+
+
+# ---- Steps around the exercises -------------------------------------------
+class Idle(Step):
+    name = "idle"
+
+    def update(self, frame, speaking):
+        self.phase = "running"
+
+
+class _Shutter(Step):
+    """Ask, wait until the camera is covered or uncovered, then move on."""
+    want_covered = False
+    ask = ""
+    thanks = ""
+
+    def __init__(self, cal):
+        super().__init__(cal)
+        self.hud.caption = self.ask
+        self.since = self.asked = None
+
+    def update(self, frame, speaking):
+        if self.phase == "outro":
+            self.done = not speaking
+            return
+        if frame.covered == self.want_covered:
+            self.since = frame.t if self.since is None else self.since
+            if frame.t - self.since >= C.COVER_HOLD_S:
+                self.say(self.thanks)
+                self.phase = "outro"
+                return
+        else:
+            self.since = None
+        if self.asked is None or (not speaking and frame.t - self.asked > C.REPROMPT_S):
+            self.say(self.ask)
+            self.asked = frame.t
+
+
+class Uncover(_Shutter):
+    name, title = "uncover", "Uncover the camera"
+    ask = "Please uncover the camera, so I can see you move. I only keep numbers, never video."
+    thanks = "Thank you. I can see now."
+
+
+class Cover(_Shutter):
+    name, title, want_covered = "cover", "Cover the camera", True
+    ask = "All done. Please cover the camera."
+    thanks = "Thank you. The camera is covered. See you next time."
+
+
+class Rest(Step):
+    """A breather before the next exercise. Moves on by itself; the button moves on sooner."""
+    name, title = "rest", "Rest"
+
+    def __init__(self, cal, upcoming, seconds):
+        super().__init__(cal)
+        self.upcoming, self.seconds, self.t0 = upcoming, seconds, None
+        self.hud.caption = f"Next: {upcoming.title}"
+
+    def on_key(self, key, t):
+        if key == MORE:
+            self.seconds += C.REST_S
+
+    def update(self, frame, speaking):
+        if self.t0 is None:
+            self.say(f"Next is {self.upcoming.title.lower()}. Take a breather first.")
+            self.phase, self.t0 = "running", frame.t
+        left = self.seconds - (frame.t - self.t0)
+        self.hud.big = str(max(int(np.ceil(left)), 0))
+        self.hud.progress = min(max(1 - left / self.seconds, 0.0), 1.0)
+        self.done = left <= 0 and not speaking
+
+
+class Results(Step):
+    name, title = "results", "Results"
+
+    def update(self, frame, speaking):
+        if self.phase == "intro":
+            self.say("Here are your results. You can talk them over with your doctor or someone you trust.")
+            self.phase, self.t0 = "running", frame.t
+        elif frame.t - self.t0 > C.RESULTS_SHOW_S and not speaking:
+            self.done = True
+
+
+# ---- The session ------------------------------------------------------------
+class Session:
+    """Moves through the steps. Feed it one frame at a time; it returns what to say.
+    It knows nothing about cameras, speakers or windows."""
+
+    def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
+                 past=None):
+        self.rest_s = C.REST_S if rest_s is None else rest_s
+        self.past = past or {}         # earlier headline numbers, for the trend on the results screen
+        self.space = space or C.SPACE
+        self.height_cm = height_cm
+        names = C.EXERCISES[self.space] if names is None else names
+        unknown = set(names) - set(exercises.ALL)
+        if unknown:
+            raise SystemExit(f"Unknown exercise in config.EXERCISES: {', '.join(unknown)}")
+        chosen = [exercises.ALL[n] for n in names]
+        if self.space == "small":
+            if "tug" in names:
+                raise SystemExit('Up and Go needs a 3 m walk: use --space large, or "five_stand" in a small space.')
+            # Facing the camera throughout, so sitting and standing once covers everything
+            middle = [SitCalibration, StandCalibration, *chosen]
+        else:
+            chair = [c for c in chosen if c.uses == "chair"]
+            front = [c for c in chosen if c.uses == "front"]
+            middle = [SitCalibration, StandCalibration, *chair] if chair else []
+            middle += [FaceCalibration, *front] if front else []
+        self.plan = [Idle, Uncover, *middle, Results, Cover]
+        self.on_results = on_results
+        self.last = last or {}
+        self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
+        self.idle_foot = ""
+        self.hush = False              # set when current speech should be cut off
+        self.sessions_done = 0
+        self.t = 0.0
+        self._reset()
+
+    def _reset(self):
+        self.cal = Calibration(height_cm=self.height_cm)
+        self.results = {}
+        self.rows, self.trends = [], []
+        self.paused = None             # None, "key" or "covered"
+        self._covered_since = self._uncovered_since = None
+        self._enter(0)
+
+    def _enter(self, i, rest_first=False):
+        """Starts step i, or the rest before it."""
+        self.i = i
+        cls = self.plan[i]
+        if rest_first:
+            self.step, self.entered = Rest(self.cal, cls, self.rest_s), self.t
+            return
+        at_chair = "front" if self.space == "small" else "side"
+        if cls in (SitCalibration, StandCalibration, FaceCalibration):
+            self.step = cls(self.cal, at_chair)
+        else:
+            self.step = cls(self.cal)
+            if getattr(cls, "uses", None) == "chair":
+                self.step.view = at_chair
+        self.entered = self.t
+        if isinstance(self.step, Results):
+            self.rows = R.rows(self.results, self.last)
+            self.trends = [R.trend(name, r, self.past) for name, r in self.results.items()]
+            if self.on_results and any(self.results.values()):
+                self.on_results(self.results)
+                self.last = R.remember(self.last, self.results)
+                for name, r in self.results.items():
+                    value = r.get(R.HEADLINE.get(name)) if r else None
+                    if value is not None:
+                        self.past.setdefault(name, {}).setdefault(r["method"], []).append(value)
+
+    def step_age(self, t):
+        return t - self.entered
+
+    @property
+    def in_exercise(self):
+        """Calibration or an exercise: the parts that can be paused and skipped."""
+        return not isinstance(self.step, (Idle, _Shutter, Results))
+
+    def _can_do(self, cls):
+        if cls.name not in exercises.ALL:
+            return True
+        return self.cal.chair_ready if cls.uses == "chair" else self.cal.front_ready
+
+    def _next(self, rest=True):
+        if isinstance(self.step, Rest):
+            self._enter(self.i)
+            return
+        if self.step.go_back:
+            self._enter(self.i - 1)
+            return
+        if self.step.name in exercises.ALL:
+            self.results[self.step.name] = self.step.result
+        if self.i + 1 == len(self.plan):
+            self.sessions_done += 1
+            self._reset()
+            return
+        tired = rest and self.rest_s > 0 and self.step.name in exercises.ALL
+        i = self.i + 1
+        # Skipping a calibration means its exercises can't be measured
+        while not self._can_do(self.plan[i]):
+            self.results[self.plan[i].name] = None
+            i += 1
+        self._enter(i, rest_first=tired and self.plan[i] is not Results)
+
+    def _end_early(self):
+        if self.step.name in exercises.ALL:
+            self.results[self.step.name] = self.step.result
+        self.paused = None
+        self.hush = True
+        self._enter(next(i for i, s in enumerate(self.plan) if s is Results))
+
+    def _pause(self, why):
+        self.paused = why
+        self.hush = True
+
+    def _resume(self):
+        self.paused = None
+        self._uncovered_since = None
+        # From the top: half an exercise can't be timed
+        self._enter(self.i, rest_first=isinstance(self.step, Rest))
+
+    def _key(self, key, frame):
+        if isinstance(self.step, Idle):
+            if key in (SPACE, WAKE):
+                self._enter(1)
+        elif isinstance(self.step, Results):
+            if key in (SPACE, SKIP, END):
+                self.hush = True
+                self._next()
+        elif isinstance(self.step, Uncover):
+            if key == END:
+                self.hush = True
+                self._reset()
+        elif self.in_exercise:
+            if key == END:
+                self._end_early()
+            elif key == SKIP:
+                self.paused = None
+                self.hush = True
+                self._next(rest=False)     # skipping isn't tiring
+            elif key == SPACE:
+                if isinstance(self.step, Rest) and not self.paused:
+                    self.hush = True
+                    self._next()
+                elif not self.paused:
+                    self._pause("key")
+                elif not frame.covered:
+                    self._resume()
+
+    def _watch_shutter(self, frame):
+        if frame.covered:
+            self._uncovered_since = None
+            if self._covered_since is None:
+                self._covered_since = frame.t
+            if not self.paused and frame.t - self._covered_since >= C.COVER_HOLD_S:
+                self._pause("covered")
+        else:
+            self._covered_since = None
+            if self._uncovered_since is None:
+                self._uncovered_since = frame.t
+            if self.paused == "covered" and frame.t - self._uncovered_since >= C.COVER_HOLD_S:
+                self._resume()
+
+    def update(self, frame, speaking=False, keys=()):
+        """One frame in, lines to speak out. `hush` is True if old speech should stop first."""
+        self.t = frame.t
+        self.hush = False
+        for key in keys:
+            self._key(key, frame)
+            if not self.paused:
+                self.step.on_key(key, frame.t)
+        if self.in_exercise:
+            self._watch_shutter(frame)
+        else:
+            self._covered_since = self._uncovered_since = None
+        if self.paused:
+            return []
+        # After a hush the old speech is gone, whatever the flag read at the start of this frame
+        self.step.update(frame, speaking and not self.hush)
+        said = self.step.take_speech()
+        if self.step.done:
+            self._next()
+        return said
+
+
+def speak(voice, session, lines):
+    if session.hush:
+        voice.hush()
+    for line in lines:
+        voice.say(line)
+
+
+# ---- Recording: keypoints, light level, talking and keys. No images. ----------
+class Recorder:
+    def __init__(self, path, space=None, height_cm=None, rest_s=None):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.f = path.open("w")
+        self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm,
+                                 "rest_s": C.REST_S if rest_s is None else rest_s}) + "\n")
+
+    def write(self, frame, speaking, keys):
+        self.f.write(json.dumps({
+            "t": frame.t, "kp": None if frame.kp is None else frame.kp.tolist(),
+            "b": frame.brightness, "c": frame.contrast, "a": round(frame.aspect, 4),
+            "talk": speaking, "keys": list(keys)}) + "\n")
+
+    def close(self):
+        self.f.close()
+
+
+def recorded_settings(path):
+    """Session settings. Recordings from before small spaces have no settings line, and ones
+    from before rests have no "rest_s"."""
+    with open(path) as f:
+        first = json.loads(f.readline() or "{}")
+    return {"rest_s": 0, **(first if "space" in first else {"space": "large", "height_cm": None})}
+
+
+def recorded(path):
+    """Yields (frame, speaking, keys)."""
+    with open(path) as f:
+        for line in f:
+            try:
+                d = json.loads(line)
+            except ValueError:         # last line cut short by a crash
+                return
+            if "space" in d:           # the settings line
+                continue
+            kp = None if d["kp"] is None else np.array(d["kp"])
+            yield (Frame(t=d["t"], kp=kp, brightness=d["b"], contrast=d["c"], aspect=d["a"]), d["talk"], d["keys"])
+
+
+def replay(path, names=None):
+    """Runs the current logic and thresholds over a recording. Returns [results per session]."""
+    out = []
+    session = Session(names, on_results=out.append, **recorded_settings(path))
+    for frame, speaking, keys in recorded(path):
+        session.update(frame, speaking, keys)
+    return out
+
+
+def run_sim(person, names=None, recorder=None, max_s=1500, space=None, height_cm=None):
+    """A whole simulated session, as fast as the computer allows. Returns (session, voice, results)."""
+    from sim import SimVoice
+    voice, out = SimVoice(), []
+    session = Session(names, on_results=out.append, space=space, height_cm=height_cm)
+    keys = [SPACE]
+    while session.sessions_done == 0:
+        frame = person.read(session)
+        voice.now = frame.t
+        speaking = voice.speaking
+        if recorder:
+            recorder.write(frame, speaking, keys)
+        speak(voice, session, session.update(frame, speaking, keys))
+        keys = []
+        if frame.t > max_s:
+            raise RuntimeError(f"Session stuck in '{session.step.name}' ({session.step.phase})")
+    return session, voice, out[0] if out else {}
+
+
+def print_results(results, last=None):
+    for (label, value, note, discuss), r in zip(R.rows(results, last), results.values()):
+        print(f"  {label:<20} {value:<16} {note}{'   (worth discussing)' if discuss else ''}")
+        if r:
+            print(f"  {'':<20} confidence {r['confidence']}: {r['why']}")
+
+
+# ---- The screen -----------------------------------------------------------------
+class PlainWindow:
+    """The original OpenCV window (`--plain`), for when there's no browser."""
+    TITLE = "Renou"
+    KEYS = {ord(" "): SPACE, ord("s"): SKIP, ord("b"): FOOT, ord("m"): MORE, 27: END, ord("q"): "quit"}
+
+    def __init__(self):
+        import cv2
+        import overlay
+        self.cv2, self.overlay, self.full, self.closed = cv2, overlay, False, False
+        cv2.namedWindow(self.TITLE, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(self.TITLE, overlay.W, overlay.H)
+
+    def heard(self, label, key):
+        pass
+
+    def take_said(self):
+        return []
+
+    def show(self, frame, session, voice, sim, listening, wait_s, commanding=False):
+        cv2 = self.cv2
+        cv2.imshow(self.TITLE, self.overlay.draw_session(frame, session))
+        key = cv2.waitKey(max(1, int(1000 * wait_s))) & 0xFF
+        if key == ord("f"):
+            self.full = not self.full
+            cv2.setWindowProperty(self.TITLE, cv2.WND_PROP_FULLSCREEN,
+                                  cv2.WINDOW_FULLSCREEN if self.full else cv2.WINDOW_NORMAL)
+        self.closed = cv2.getWindowProperty(self.TITLE, cv2.WND_PROP_VISIBLE) < 1
+        return [self.KEYS[key]] if key in self.KEYS else []
+
+    def close(self):
+        self.cv2.destroyAllWindows()
+
+
+class PageWindow:
+    """Renou's proper screens: the pages in `web/`, in windows of their own."""
+
+    def __init__(self, port=0, open_window=True, tv=False):
+        from screen import state
+        from web import WebScreen
+        self.state, self.web = state, WebScreen(port, open_window, tv)
+        self.take_said = self.web.take_said
+        self.last = (0, "", "")
+        print(f"TV and buttons: {self.web.url}room.html\nTV only:        {self.web.url}")
+
+    @property
+    def closed(self):
+        return self.web.closed
+
+    def heard(self, label, key):
+        """A command was understood: the TV shows which, so the person knows it worked."""
+        self.last = (self.last[0] + 1, key, label)
+
+    def show(self, frame, session, voice, sim, listening, wait_s, commanding=False):
+        # The camera picture only leaves this function while Renou is meant to be watching
+        watching = C.FEED_MODE == "video" and session.in_exercise and not session.paused and not frame.covered
+        self.web.show(self.state(frame, session, voice, sim, listening, commanding, self.last),
+                      frame.image if watching else None)
+        if wait_s > 0:
+            time.sleep(wait_s)
+        keys = self.web.take_keys()
+        if keys:
+            self.last = (self.last[0] + 1, keys[-1], "")
+        return keys
+
+    def close(self):
+        self.web.close()
+
+
+def run_window(args):
+    wake = ears = recorder = None
+    if args.sim:
+        from sim import SimPerson, SimVoice
+        source, voice = SimPerson(legs_visible=args.sim_legs), SimVoice()
+        if args.sim_voice:
+            from voice import Speaker
+            voice = Speaker()
+        session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm)
+        session.idle_text = "Press the button to start."
+        session.idle_foot = "Simulation: press space to start"
+    else:
+        from chair_check import chair_in_view
+        from pose_source import CameraSource
+        from voice import Commands, Speaker, WakeWord, open_ears
+        source, voice = CameraSource(args.camera), Speaker()
+        if not args.no_mic:
+            wake, ears = open_ears(WakeWord), open_ears(Commands)
+
+        def finished(results):
+            print_results(results, session.last)
+            R.save(args.participant, results)
+
+        session = Session(on_results=finished, last=R.last_results(args.participant), space=args.space,
+                          height_cm=args.height_cm, past=R.past_values(args.participant))
+        if wake is None:
+            session.idle_text = "Press the button to start."
+        if args.record:
+            recorder = Recorder(args.record, args.space, args.height_cm)
+
+    screen = None
+    pending = []
+    try:
+        screen = PlainWindow() if args.plain else PageWindow(args.port, not args.no_open, args.tv)
+        begun = time.monotonic()
+        while not screen.closed:
+            idle = session.step.name == "idle"
+            if not args.sim:
+                # Outside a session the picture is only used to check the shutter
+                source.pose_on = session.in_exercise and not session.paused
+            available = commands(session, voice.speaking)
+            try:                       # the mic is only open while there's something to listen for
+                if wake:
+                    wake.start() if idle and not voice.speaking else wake.stop()
+                if ears:
+                    ears.start() if available and not idle else ears.stop()
+            except Exception as e:
+                print(f"Microphone isn't available ({e}). Use the buttons.")
+                wake = ears = None
+                session.idle_text = "Press the button to start."
+            frame = source.read(session) if args.sim else source.read()
+            if frame is None:
+                print("The camera stopped sending pictures.")
+                break
+            if args.sim:
+                voice.now = frame.t
+            said = screen.take_said()
+            if wake and idle and wake.take():
+                said.append(C.WAKE_PHRASE.lower())
+            if ears:
+                said += [p for p in ears.take() if not voice.echoes(p)]
+            for phrase in said:
+                if phrase in available:
+                    label, key = available[phrase]
+                    pending.append(key)
+                    screen.heard(label, key)
+                    break              # one at a time: the next moment may offer different things
+            keys, pending = pending, []
+            speaking = voice.speaking
+            if recorder:
+                recorder.write(frame, speaking, keys)
+            before = session.step.name
+            speak(voice, session, session.update(frame, speaking, keys))
+            if not args.sim and before == "uncover" and session.step.name != before:
+                if chair_in_view(frame.image) is False:
+                    voice.say("I can't see a chair. Please check that it's in the picture.")
+            wait = max(0.0, frame.t / args.speed - (time.monotonic() - begun)) if args.sim else 0.0
+            # In the simulation, commands can be clicked instead of said
+            pending = screen.show(frame, session, voice, args.sim, args.sim or wake is not None, wait,
+                                  commanding=args.sim or ears is not None)
+            if "quit" in pending:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        voice.hush()
+        for listener in (wake, ears):
+            if listener:
+                listener.stop()
+        if recorder:
+            recorder.close()
+        source.close()
+        if screen:
+            screen.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Renou Level 1")
+    ap.add_argument("--participant", default="guest", help="an ID such as P01, never a name")
+    ap.add_argument("--space", choices=list(C.EXERCISES), default=C.SPACE,
+                    help="small: facing Renou, no walking. large: side on, with a 3 m walk")
+    ap.add_argument("--height-cm", type=float, metavar="CM", help="the person's height, to show reach in cm")
+    ap.add_argument("--camera", type=int, help="camera number from `pose_source.py --list`")
+    ap.add_argument("--no-mic", "--no-wake", action="store_true", help="keep the mic off; buttons only")
+    ap.add_argument("--tv", action="store_true",
+                    help="a TV is plugged in: show Renou full screen on it and the buttons on this Mac")
+    ap.add_argument("--record", metavar="FILE", help="save keypoints (no images) for --replay")
+    ap.add_argument("--replay", metavar="FILE", help="re-run the logic on a recording and print the results")
+    ap.add_argument("--sim", action="store_true", help="simulated person, no camera or mic")
+    ap.add_argument("--sim-legs", action="store_true", help="with --sim: legs in view too")
+    ap.add_argument("--speed", type=float, default=1.0, help="with --sim: 4 = four times faster")
+    ap.add_argument("--sim-voice", action="store_true", help="with --sim: speak out loud (normal speed only)")
+    ap.add_argument("--plain", action="store_true", help="the old, simpler window instead of the browser page")
+    ap.add_argument("--port", type=int, default=0, help="fixed port for the page (default: any free one)")
+    ap.add_argument("--no-open", action="store_true", help="don't open a window; print the addresses")
+    args = ap.parse_args()
+    if args.sim_voice and (not args.sim or args.speed != 1):
+        ap.error("--sim-voice needs --sim at normal speed")
+    if args.height_cm is not None and not 100 <= args.height_cm <= 230:
+        ap.error("--height-cm should be in centimetres, for example 165")
+    if args.replay:
+        found = replay(args.replay)
+        for n, results in enumerate(found, 1):
+            print(f"Session {n}")
+            print_results(results)
+        if not found:
+            print("No finished session in this recording.")
+        return
+    run_window(args)
+
+
+if __name__ == "__main__":
+    main()
