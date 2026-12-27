@@ -5,6 +5,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -25,13 +26,15 @@ from voice import Speaker, phrases  # noqa: E402
 from web import PAGES, WebScreen  # noqa: E402
 
 
-def play(person, session, on_state, max_s=1500):
+def play(person, session, on_state, max_s=1500, answer=MORE):
     voice, keys = SimVoice(), [SPACE]
     while not session.sessions_done:
         frame = person.read(session)
         voice.now = frame.t
         speak(voice, session, session.update(frame, voice.speaking, keys))
         keys = on_state(state(frame, session, voice, sim=True), frame) or []
+        if session.step.name == "who" and session.step.phase == "running":
+            keys = [answer]
         assert frame.t < max_s, session.step.name
 
 
@@ -43,12 +46,12 @@ def test_every_moment_can_be_shown(space, legs):
         json.dumps(s, default=lambda v: v.item())      # what web.py does; anything odder than NumPy fails
         scenes.add(s["scene"])
         captions.add(s["caption"])
-        if s["scene"] in ("idle", "uncover", "results", "cover"):
+        if s["scene"] in ("idle", "who", "uncover", "results", "cover"):
             assert s["kp"] is None
         assert s["progress"] is None or 0 <= s["progress"] <= 1.001
 
     play(SimPerson(legs_visible=legs), Session(space=space), check)
-    assert scenes == {"idle", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"}
+    assert scenes == {"idle", "who", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"}
     assert max(map(len, captions)) < 125, max(captions, key=len)      # three lines at most
 
 
@@ -83,7 +86,7 @@ def test_rests():
 
 
 def test_no_rest_after_a_skip():
-    person, session, voice = SimPerson(), Session(["chair_stand", "arm_raise"]), SimVoice()
+    person, session, voice = SimPerson(), Session(["chair_stand", "arm_raise"], helper=True), SimVoice()
     keys = [SPACE]
     while session.step.name != "chair_stand":
         session.update(person.read(session), False, keys)
@@ -146,7 +149,7 @@ def test_picture_only_leaves_during_a_session():
     window = PageWindow(open_window=False)
     sent = []
     window.web.show = lambda s, image: sent.append((s["scene"], image is not None))
-    person, session, voice, keys = SimPerson(), Session(["arm_raise"]), SimVoice(), [SPACE]
+    person, session, voice, keys = SimPerson(), Session(["arm_raise"], helper=True), SimVoice(), [SPACE]
     try:
         while not session.sessions_done:
             frame = person.read(session)
@@ -159,6 +162,43 @@ def test_picture_only_leaves_during_a_session():
         window.close()
     assert not any(image for scene, image in sent if scene in ("idle", "uncover", "results", "cover"))
     assert any(image for scene, image in sent if scene == "go")
+
+
+# ---- is someone there to help?
+@pytest.mark.parametrize("key, alone", [(SPACE, True), (MORE, False)])
+def test_who_is_there_has_to_be_answered(key, alone):
+    person, session = SimPerson(), Session(["balance"])
+    session.update(person.read(session), False, [SPACE])
+    session.update(person.read(session))
+    session.update(person.read(session), False, [SPACE])            # Start pressed twice isn't an answer
+    for _ in range(int(20 / 0.04)):
+        said = session.update(person.read(session))
+        assert session.step.name == "who"                            # nothing starts until it's answered
+    big, small = state(person.read(session), session, SimVoice())["button"], commands(session, False)
+    assert big == ["Just me", "space"] and small["yes"] == small["someone's with me"] == ["Someone's with me", "more"]
+    said = session.update(person.read(session), False, [key])
+    assert session.hush and session.cal.alone == alone and len(said) + len(session.update(person.read(session))) == 1
+    while session.step.name != "balance":
+        session.update(person.read(session))
+    assert state(person.read(session), session, SimVoice())["alone"] == alone
+
+
+def test_nobody_answers():
+    person, session = SimPerson(), Session(["balance"])
+    session.update(person.read(session), False, [SPACE])
+    start = session.t
+    while session.step.name != "idle":
+        session.update(person.read(session))
+        assert session.t - start < C.WHO_WAIT_S + 1
+    assert session.t - start >= C.WHO_WAIT_S and not session.sessions_done
+
+
+def test_foot_moved_is_only_offered_with_a_helper():
+    def offered(answer):
+        seen = set()
+        play(SimPerson(), Session(["balance"]), lambda s, f: seen.update(k for _, k in s["small"]), answer=answer)
+        return "foot" in seen
+    assert offered(MORE) and not offered(SPACE)
 
 
 # ---- the TV, the physical buttons and voice
@@ -184,12 +224,12 @@ def test_every_word_on_the_tv_is_a_command_and_a_button():
             continue                       # started with the wake word instead
         assert label.lower() in phrases(), label
         assert key == "foot" or key in printed, label
-        assert key in ("foot", "space") or printed[key] == label      # printed exactly as the TV says it
+        assert key in ("foot", "space") or label == "Someone's with me" or printed[key] in label      # printed as the TV says it
     assert {k for _, k in offered} == {"space", "skip", "more", "end", "foot"}
 
 
 def session_at(name):
-    person, session = SimPerson(), Session(["chair_stand", "arm_raise"])
+    person, session = SimPerson(), Session(["chair_stand", "arm_raise"], helper=True)
     keys = [SPACE]
     while session.step.name != name:
         session.update(person.read(session), False, keys)
@@ -209,12 +249,109 @@ def test_commands_only_work_when_they_make_sense():
     assert commands(Session(), False) == {C.WAKE_PHRASE.lower(): [C.WAKE_PHRASE, "wake"]}
 
 
+@pytest.mark.parametrize("name", ["sit", "stand"])
+def test_skip_waits_until_set_up_is_done(name):
+    """One press here used to skip every exercise and go straight to empty results."""
+    person, session = session_at(name)
+    for keys in ([SKIP], [SPACE], [SKIP]):                 # running, then paused
+        session.update(person.read(session), False, keys)
+        assert session.step.name == name and "skip" not in commands(session, False)
+        assert "finish" in commands(session, False)
+    assert session.paused
+
+
 def test_renou_doesnt_obey_itself():
     voice = Speaker.__new__(Speaker)
     voice.recent = [["Lovely. I'm ready.", 0.0]]
     assert not voice.echoes("i'm ready")                   # said long ago
     voice.recent = [["Lovely. I'm ready.", float("inf")]]
     assert voice.echoes("i'm ready") and not voice.echoes("pause")
+    voice.recent = [["Now, not yet.", float("inf")]]
+    assert not voice.echoes("no")                          # whole words only
+
+
+@pytest.fixture
+def studio(monkeypatch, tmp_path):
+    """Renou's real voice code with a stand-in voice and loudspeaker. Returns (what was made, what was played)."""
+    import voice as V
+    made, played = [], []
+
+    class Voice:
+        name = "stand-in"
+
+        def __call__(self, text):
+            made.append(text)
+            return np.full(12000, 9000, np.int16), 24000
+
+    class Stream:
+        """Holds 340 ms and plays it at the right speed."""
+        def __init__(self, **_):
+            self.until = 0.0
+
+        def start(self):
+            self.until = time.monotonic() + 0.05    # a new stream has silence to get rid of first
+
+        @property
+        def write_available(self):
+            return int(8160 - max(self.until - time.monotonic(), 0) * 24000)
+
+        def write(self, sound):
+            self.until = max(self.until, time.monotonic()) + len(sound) / 24000
+            if sound.any():
+                played.append(len(sound))
+
+        def close(self):
+            pass
+
+    monkeypatch.setitem(sys.modules, "sounddevice", type("sounddevice", (), {"OutputStream": Stream}))
+    monkeypatch.setattr(V, "open_voice", Voice)
+    monkeypatch.setattr(V, "CACHE", tmp_path / "cache")
+    monkeypatch.setattr(V.L, "fixed", lambda: ["Well done.", "Go!"])
+    return made, played
+
+
+def finish(voice, on_moment=lambda: None):
+    start = time.monotonic()
+    while voice.speaking:
+        on_moment()
+        time.sleep(0.005)
+        assert time.monotonic() - start < 10
+
+
+def test_captions_show_exactly_what_is_being_said(studio):
+    made, played = studio
+    voice, shown = Speaker(), []
+    voice.say("Well done. You did 12.")
+    finish(voice, lambda: shown.append(voice.sentence))
+    assert list(dict.fromkeys(filter(None, shown))) == ["Well done.", "You did 12."]
+    assert sum(played) == 2 * 12000 and voice.sentence == ""
+
+
+def test_lines_are_kept_but_never_ones_with_someones_numbers(studio, tmp_path):
+    made, _ = studio
+    voice = Speaker()
+    voice.say("Well done. You did 12.")
+    voice.say("Go!")
+    finish(voice)
+    assert sorted(made) == ["Go!", "Well done.", "You did 12."]
+    assert len(list((tmp_path / "cache").glob("*"))) == 2
+    voice = Speaker()                                       # next time they're played, not made again
+    voice.say("Well done.")
+    finish(voice)
+    assert len(made) == 3
+
+
+def test_hush_stops_now_and_forgets_the_rest(studio):
+    _, played = studio
+    voice = Speaker()
+    voice.say("Well done. You did 12.")
+    voice.say("Go!")
+    while not played:
+        time.sleep(0.005)
+    voice.hush()
+    voice.say("Go!")                                        # said after the hush, so it still counts
+    finish(voice)
+    assert sum(played) < 2 * 12000                           # part of the first sentence, then "Go!"
 
 
 def test_commands_can_be_clicked_in_the_prototype(web):
@@ -260,4 +397,6 @@ def test_hearing_commands(tmp_path):
         return [p for i in range(0, len(sound), 2560) if (p := ears.hear(sound[i:i + 2560]))]
 
     assert hear("Pause") == ["pause"] and hear("Carry on") == ["carry on"] and hear("Foot moved") == ["foot moved"]
+    assert hear("Just me") == ["just me"] and hear("Someone's with me") == ["someone's with me"]
+    assert hear("No") == ["no"] and hear("Yes") == ["yes"]
     assert hear("We could skip lunch today") == [] and hear("Did you finish your tea?") == []

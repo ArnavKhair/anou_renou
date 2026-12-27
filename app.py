@@ -1,4 +1,4 @@
-"""Renou Level 1. One session: wake -> uncover -> calibrate -> exercises, with rests -> results -> cover.
+"""Renou Level 1. One session: wake -> is someone with you? -> uncover -> calibrate -> exercises, with rests -> results -> cover.
 
     python app.py --sim                              simulated person, no camera or mic
     python app.py --participant P01                  the real thing, small space
@@ -20,6 +20,7 @@ import numpy as np
 
 import config as C
 import exercises
+import lines as L
 import results as R
 from calibrate import Calibration, FaceCalibration, SitCalibration, StandCalibration
 from exercises.base import Step
@@ -35,6 +36,39 @@ class Idle(Step):
 
     def update(self, frame, speaking):
         self.phase = "running"
+
+
+class Who(Step):
+    """Is someone there to help? It has to be answered: it changes what's asked, and how."""
+    name, title = "who", "Is someone with you today?"
+
+    def __init__(self, cal):
+        super().__init__(cal)
+        self.hud.caption = L.split(L.WHO)[-1]
+        self.asked = self.t0 = None
+        self.gave_up = False
+
+    def on_key(self, key, t):
+        if self.phase == "running" and key in (SPACE, MORE) and t - self.t0 > 0.7:     # not a double press of Start
+            self.cal.alone = key == SPACE
+            self.say(L.WHO_ALONE if self.cal.alone else L.WHO_HELPER)
+            self.phase = "answered"
+
+    def update(self, frame, speaking):
+        if self.phase == "answered":
+            self.phase = "outro"       # what was just said starts now
+        elif self.phase == "outro":
+            self.done = not speaking
+        elif self.phase == "intro":
+            self.say(L.WHO)
+            self.phase, self.asked, self.t0 = "running", frame.t, frame.t
+        elif speaking:
+            self.asked = frame.t
+        elif frame.t - self.t0 > C.WHO_WAIT_S:
+            self.done = self.gave_up = True        # nobody there: go back to the clock
+        elif frame.t - self.asked > C.REPROMPT_S:
+            self.say(L.WHO_AGAIN)
+            self.asked = frame.t
 
 
 class _Shutter(Step):
@@ -67,14 +101,14 @@ class _Shutter(Step):
 
 class Uncover(_Shutter):
     name, title = "uncover", "Uncover the camera"
-    ask = "Please uncover the camera, so I can see you move. I only keep numbers, never video."
-    thanks = "Thank you. I can see now."
+    ask = L.UNCOVER
+    thanks = L.UNCOVERED
 
 
 class Cover(_Shutter):
     name, title, want_covered = "cover", "Cover the camera", True
-    ask = "All done. Please cover the camera."
-    thanks = "Thank you. The camera is covered. See you next time."
+    ask = L.COVER
+    thanks = L.COVERED
 
 
 class Rest(Step):
@@ -92,7 +126,7 @@ class Rest(Step):
 
     def update(self, frame, speaking):
         if self.t0 is None:
-            self.say(f"Next is {self.upcoming.title.lower()}. Take a breather first.")
+            self.say(L.NEXT[self.upcoming.name])
             self.phase, self.t0 = "running", frame.t
         left = self.seconds - (frame.t - self.t0)
         self.hud.big = str(max(int(np.ceil(left)), 0))
@@ -105,7 +139,7 @@ class Results(Step):
 
     def update(self, frame, speaking):
         if self.phase == "intro":
-            self.say("Here are your results. You can talk them over with your doctor or someone you trust.")
+            self.say(L.RESULTS)
             self.phase, self.t0 = "running", frame.t
         elif frame.t - self.t0 > C.RESULTS_SHOW_S and not speaking:
             self.done = True
@@ -117,7 +151,8 @@ class Session:
     It knows nothing about cameras, speakers or windows."""
 
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
-                 past=None):
+                 past=None, helper=None):
+        self.helper = helper           # True or False if that's already known; None = ask
         self.rest_s = C.REST_S if rest_s is None else rest_s
         self.past = past or {}         # earlier headline numbers, for the trend on the results screen
         self.space = space or C.SPACE
@@ -137,7 +172,7 @@ class Session:
             front = [c for c in chosen if c.uses == "front"]
             middle = [SitCalibration, StandCalibration, *chair] if chair else []
             middle += [FaceCalibration, *front] if front else []
-        self.plan = [Idle, Uncover, *middle, Results, Cover]
+        self.plan = [Idle, *([Who] if helper is None else []), Uncover, *middle, Results, Cover]
         self.on_results = on_results
         self.last = last or {}
         self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
@@ -148,7 +183,7 @@ class Session:
         self._reset()
 
     def _reset(self):
-        self.cal = Calibration(height_cm=self.height_cm)
+        self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False)
         self.results = {}
         self.rows, self.trends = [], []
         self.paused = None             # None, "key" or "covered"
@@ -179,20 +214,20 @@ class Session:
                 for name, r in self.results.items():
                     value = r.get(R.HEADLINE.get(name)) if r else None
                     if value is not None:
-                        self.past.setdefault(name, {}).setdefault(r["method"], []).append(value)
+                        self.past.setdefault(name, {}).setdefault(R.kind(r), []).append(value)
 
     def step_age(self, t):
         return t - self.entered
 
     @property
     def in_exercise(self):
-        """Calibration or an exercise: the parts that can be paused and skipped."""
-        return not isinstance(self.step, (Idle, _Shutter, Results))
+        """Calibration, an exercise or a rest: the parts that can be paused or finished early."""
+        return not isinstance(self.step, (Idle, Who, _Shutter, Results))
 
-    def _can_do(self, cls):
-        if cls.name not in exercises.ALL:
-            return True
-        return self.cal.chair_ready if cls.uses == "chair" else self.cal.front_ready
+    @property
+    def can_skip(self):
+        """Not during set-up: nothing can be measured without it, so one press would lose the exercises."""
+        return self.in_exercise and self.step.name not in ("sit", "stand", "face")
 
     def _next(self, rest=True):
         if isinstance(self.step, Rest):
@@ -201,6 +236,9 @@ class Session:
         if self.step.go_back:
             self._enter(self.i - 1)
             return
+        if getattr(self.step, "gave_up", False):
+            self._reset()
+            return
         if self.step.name in exercises.ALL:
             self.results[self.step.name] = self.step.result
         if self.i + 1 == len(self.plan):
@@ -208,12 +246,7 @@ class Session:
             self._reset()
             return
         tired = rest and self.rest_s > 0 and self.step.name in exercises.ALL
-        i = self.i + 1
-        # Skipping a calibration means its exercises can't be measured
-        while not self._can_do(self.plan[i]):
-            self.results[self.plan[i].name] = None
-            i += 1
-        self._enter(i, rest_first=tired and self.plan[i] is not Results)
+        self._enter(self.i + 1, rest_first=tired and self.plan[self.i + 1] is not Results)
 
     def _end_early(self):
         if self.step.name in exercises.ALL:
@@ -240,14 +273,14 @@ class Session:
             if key in (SPACE, SKIP, END):
                 self.hush = True
                 self._next()
-        elif isinstance(self.step, Uncover):
+        elif isinstance(self.step, (Who, Uncover)):
             if key == END:
                 self.hush = True
                 self._reset()
         elif self.in_exercise:
             if key == END:
                 self._end_early()
-            elif key == SKIP:
+            elif key == SKIP and self.can_skip:
                 self.paused = None
                 self.hush = True
                 self._next(rest=False)     # skipping isn't tiring
@@ -282,6 +315,7 @@ class Session:
             self._key(key, frame)
             if not self.paused:
                 self.step.on_key(key, frame.t)
+                self.hush |= isinstance(self.step, Who) and self.step.phase == "answered"
         if self.in_exercise:
             self._watch_shutter(frame)
         else:
@@ -305,12 +339,12 @@ def speak(voice, session, lines):
 
 # ---- Recording: keypoints, light level, talking and keys. No images. ----------
 class Recorder:
-    def __init__(self, path, space=None, height_cm=None, rest_s=None):
+    def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.f = path.open("w")
         self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm,
-                                 "rest_s": C.REST_S if rest_s is None else rest_s}) + "\n")
+                                 "rest_s": C.REST_S if rest_s is None else rest_s, "helper": helper}) + "\n")
 
     def write(self, frame, speaking, keys):
         self.f.write(json.dumps({
@@ -324,10 +358,10 @@ class Recorder:
 
 def recorded_settings(path):
     """Session settings. Recordings from before small spaces have no settings line, and ones
-    from before rests have no "rest_s"."""
+    from before rests have no "rest_s". Before Renou asked, there was always a helper."""
     with open(path) as f:
         first = json.loads(f.readline() or "{}")
-    return {"rest_s": 0, **(first if "space" in first else {"space": "large", "height_cm": None})}
+    return {"rest_s": 0, "helper": True, **(first if "space" in first else {"space": "large", "height_cm": None})}
 
 
 def recorded(path):
@@ -353,11 +387,11 @@ def replay(path, names=None):
     return out
 
 
-def run_sim(person, names=None, recorder=None, max_s=1500, space=None, height_cm=None):
+def run_sim(person, names=None, recorder=None, max_s=1500, space=None, height_cm=None, helper=True):
     """A whole simulated session, as fast as the computer allows. Returns (session, voice, results)."""
     from sim import SimVoice
     voice, out = SimVoice(), []
-    session = Session(names, on_results=out.append, space=space, height_cm=height_cm)
+    session = Session(names, on_results=out.append, space=space, height_cm=height_cm, helper=helper)
     keys = [SPACE]
     while session.sessions_done == 0:
         frame = person.read(session)
@@ -433,8 +467,8 @@ class PageWindow:
         self.last = (self.last[0] + 1, key, label)
 
     def show(self, frame, session, voice, sim, listening, wait_s, commanding=False):
-        # The camera picture only leaves this function while Renou is meant to be watching
-        watching = C.FEED_MODE == "video" and session.in_exercise and not session.paused and not frame.covered
+        # The camera picture only leaves this function during a session, when the TV says the camera is on
+        watching = C.FEED_MODE == "video" and session.in_exercise and session.paused != "covered" and not frame.covered
         self.web.show(self.state(frame, session, voice, sim, listening, commanding, self.last),
                       frame.image if watching else None)
         if wait_s > 0:
@@ -452,6 +486,7 @@ def run_window(args):
     wake = ears = recorder = None
     if args.sim:
         from sim import SimPerson, SimVoice
+        print("Simulated person: your camera is off. To see yourself, run:  python app.py")
         source, voice = SimPerson(legs_visible=args.sim_legs), SimVoice()
         if args.sim_voice:
             from voice import Speaker

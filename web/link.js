@@ -6,7 +6,8 @@ const make = (tag, className, text) => { const e = document.createElement(tag); 
 
 // The same marks are on Renou's buttons and on the TV, so one can be matched to the other at a glance
 const MARKS = { space: "M4 4.5v15L13.5 12zM15 5h2.6v14H15zM19.6 5h2.6v14h-2.6z", skip: "M5 4.5v15L16 12zM17 5h3v14h-3z", more: "M10.4 4h3.2v6.4H20v3.2h-6.4V20h-3.2v-6.4H4v-3.2h6.4z", end: "M5.5 5.5h13v13h-13z",
-  foot: "" };
+  // on the TV the big button shows what it does right now
+  pause: "M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z", play: "M7 4v16L20 12z" };
 function mark(key) {
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
   svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true"); path.setAttribute("d", MARKS[key]); svg.append(path);

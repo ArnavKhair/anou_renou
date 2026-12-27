@@ -16,6 +16,7 @@ EXERCISES = {
 }
 RESULTS_SHOW_S = 25.0          # results stay up this long, or until space
 REST_S = 15.0                  # [GUESS] rest between exercises; the button starts sooner, M adds the same again
+WHO_WAIT_S = 90.0              # [GUESS] no answer to "Is someone with you?" for this long: back to the clock
 REPROMPT_S = 12.0              # repeat an instruction if nothing happens
 
 # ---- Camera and feed -----------------------------------------------------
@@ -24,7 +25,8 @@ CAMERA_SIZE = (1280, 720)
 FEED_MODE = "video"            # "video", "skeleton" or "silhouette" (a drawn figure, no video)
 SCREEN_VIDEO_W = 1120          # the camera picture is shrunk to this for the screen; measuring uses the full one
 MIRROR = True                  # show the feed like a mirror (doesn't affect measurements)
-POSE_MODEL = "models/pose_landmarker_full.task"
+POSE_MODEL_BEST = "models/pose_landmarker_heavy.task"   # most accurate; needs the Mac's graphics chip
+POSE_MODEL = "models/pose_landmarker_full.task"         # used where that can't run
 MIN_VISIBILITY = 0.5           # [GUESS] keypoints below this count as not seen
 
 # Shutter. A dark picture OR a flat one (light glowing through a sticky note) counts as covered.
@@ -32,11 +34,23 @@ COVER_BRIGHTNESS = 25.0        # [GUESS] mean grey level, 0-255
 COVER_CONTRAST = 12.0          # [GUESS] standard deviation of grey level
 COVER_HOLD_S = 0.5             # must stay covered/uncovered this long
 
-# One Euro filter: lower MIN_CUTOFF = smoother but laggier; higher BETA = less lag when moving fast
-ONE_EURO_MIN_CUTOFF = 1.5      # [GUESS]
-ONE_EURO_BETA = 4.0            # [GUESS] coordinates are in picture heights, so speeds are small numbers
+# Steadying the tracked body (steady.py). Lower CUTOFF = smoother but laggier; higher BETA = less lag when moving
+STEADY_CUTOFF_TRUNK = 1.2      # [GUESS] shoulders and hips, Hz
+STEADY_CUTOFF_LIMBS = 1.6      # [GUESS] everything else, Hz
+STEADY_BETA = 1.2              # [GUESS] extra Hz for each torso-length per second
+STEADY_SPEED_CUTOFF = 3.0      # [GUESS] Hz
+STEADY_JUMP = 0.18             # [GUESS] torso-lengths a joint may land from where it was heading, per picture at 30 fps
+STEADY_DOUBT_FRAMES = 4        # [GUESS] pictures that must agree before a jump is believed
+STEADY_GAP_S = 0.25            # [GUESS] keep showing a joint this long after losing sight of it
 
 # ---- Voice ---------------------------------------------------------------
+VOICE = "af_heart"             # try "af_bella" (American) or "bf_emma" (British); then run setup_models.py again
+VOICE_SPEED = 0.95             # 1 = normal; a little slower is easier to follow
+VOICE_PAUSE_S = 0.32           # breath between sentences
+SOUND_RESERVE_S = 0.2          # sound kept ready for the loudspeaker, up to 0.3; raise it if the voice ever crackles
+SOUND_IDLE_S = 5.0             # let go of the loudspeaker after this long without a word
+VOICE_MODEL = ("models/kokoro-v1.0.onnx", "models/voices-v1.0.bin")
+# Only if the natural voice isn't downloaded:
 SAY_VOICE = None               # None = system voice; or a name from `say -v '?'`
 SAY_RATE = 165                 # words per minute
 WAKE_WORD = "hey_jarvis"       # ready-made openWakeWord model
@@ -47,6 +61,8 @@ WAKE_COOLDOWN_S = 2.0
 # also the words on Renou's buttons. These are other ways to say the same thing; `screen.py` decides which
 # work when. Every word must be one the speech model knows.
 ALSO_SAY = {
+    "Just me": ["no", "i'm alone", "on my own", "nobody"],
+    "Someone's with me": ["yes", "someone is with me", "i have a helper"],
     "Pause": ["stop"],
     "Carry on": ["continue", "keep going", "start"],
     "Start now": ["start", "i'm ready"],

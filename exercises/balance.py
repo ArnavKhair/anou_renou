@@ -3,32 +3,31 @@ full hold.
 
 A hold ends when the hips or shoulders shift suddenly, when the helper says "foot moved", or, with
 the feet in view, when a foot moves. Renou can't tell which stance someone is in: with the
-feet out of view it takes their word for it, and even in view half step and heel to toe look alike."""
+feet out of view it takes their word for it, and even in view half step and heel to toe look alike.
+
+On one's own there are three stances, not four: standing on one leg needs someone beside you. Holding heel to toe
+is the point that matters for STEADI, and that's still there."""
 import numpy as np
 
 import config as C
+import lines as L
 import pose as P
 from .base import Exercise
 
-STANCES = [
-    ("Feet together", "Stand with your feet side by side, touching."),
-    ("Half step", "Move one foot forward, so its instep touches the big toe of your other foot."),
-    ("Heel to toe", "Put one foot right in front of the other, heel touching toe."),
-    ("One leg", "Stand on one foot. Lift the other one just off the floor."),
-]
+LABELS = ["Feet together", "Half step", "Heel to toe", "One leg"]
 ONE_LEG = 3
 
 
 class Balance(Exercise):
     name, title = "balance", "Balance"
-    intro = ("Balance. Please stand facing me. We'll try four ways of standing, for ten seconds each. "
-             "Keep your helper beside you. You can move your arms, but try not to move your feet.")
-    not_ready = "Please stand and face me"
+    intro = L.BALANCE
+    not_ready = L.STAND_FACING
     go = None
 
     def __init__(self, cal):
         super().__init__(cal)
         self.stage = 0
+        self.stances = 3 if cal.alone else 4
         self.holds = []
         self.sways = []
         self.use_feet = None           # decided once at the start, so all four stances are judged alike
@@ -67,13 +66,13 @@ class Balance(Exercise):
     def run(self, frame, speaking):
         if self.use_feet is None:
             self.use_feet = bool(self.seen_feet) and np.mean(self.seen_feet) >= C.LEGS_SHARE
-        label, how = STANCES[self.stage]
+        label, how = LABELS[self.stage], L.STANCES[self.stage]
         kp = frame.kp if P.upper_seen(frame.kp) else None
         self.hud.live = {"stage": self.stage, "label": label, "sub": self.sub, "holds": self.holds}
         if self.sub == "tell":
             self.say(how)
             self.hud.caption, self.hud.big, self.hud.progress = how, "", None
-            self.hud.hint = f"{label}: {self.stage + 1} of 4.   Helper: say 'foot moved' or press B if one does"
+            self.hud.hint = f"{label}: {self.stage + 1} of {self.stances}"
             self.sub = "settle"
         elif self.sub == "settle":
             self._settle(frame.t, kp, speaking)
@@ -110,8 +109,8 @@ class Balance(Exercise):
             self.ref_hip, self.ref_shoulder, self.ref_feet = P.hip(kp), P.shoulder(kp), feet
             self.hold_t0 = self.last_seen = t
             self.sub = "hold"
-            self.say("Hold.")
-            self.hud.caption = "Hold still"
+            self.say(L.HOLD)
+            self.hud.caption = L.HOLD_NOW
 
     def _sway(self, kp):
         """[x, y] shift from where the hold began. Length 1 = the point where it breaks."""
@@ -142,7 +141,7 @@ class Balance(Exercise):
             return
         if kp is None:
             if t - self.last_seen > C.BALANCE_LOST_S:
-                self.say("I lost sight of you. Let's try that one again.")
+                self.say(L.LOST_YOU)
                 self._new_stance()
             return
         self.last_seen = t
@@ -168,13 +167,13 @@ class Balance(Exercise):
         self.holds.append(seconds)
         # Side-to-side spread of the shoulders, % of torso. Experimental: own baseline only
         self.sways.append(round(100 * float(np.std(self.trace)) / self.cal.front_torso, 1) if self.trace else None)
-        if seconds >= C.HOLD_S and self.stage < ONE_LEG:
-            self.say("Well done.")
+        if seconds >= C.HOLD_S and self.stage < self.stances - 1:
+            self.say(L.HELD[self.stage % len(L.HELD)])
             self.stage += 1
             self._new_stance()
             return
         passed = sum(h >= C.HOLD_S for h in self.holds)
         self.hud.big = ""
         # STEADI: not holding heel-to-toe for 10 s is the point worth raising
-        self.finish({"holds": self.holds, "passed": passed, "sway": self.sways, "discuss": passed < 3},
-                    "That's all four. Well done." if passed == 4 else "We'll stop there. Well done.")
+        self.finish({"holds": self.holds, "passed": passed, "stances": self.stances, "sway": self.sways, "discuss": passed < 3},
+                    L.BALANCE_ALL if passed == self.stances else L.BALANCE_STOP)

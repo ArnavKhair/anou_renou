@@ -4,6 +4,7 @@ Only shoulders and hips are needed. Leg sizes are stored when the legs happen to
 from dataclasses import dataclass
 
 import config as C
+import lines as L
 import pose as P
 from exercises.base import Step
 
@@ -11,6 +12,7 @@ from exercises.base import Step
 @dataclass
 class Calibration:
     height_cm: float | None = None     # only to turn reach into centimetres
+    alone: bool = False                # nobody there to help
     # at the chair
     sit_y: float | None = None         # hip height seated
     stand_y: float | None = None       # hip height standing
@@ -24,14 +26,6 @@ class Calibration:
     shoulder_width: float | None = None
     # extra
     thigh: float | None = None         # right hip to right knee, facing the camera
-
-    @property
-    def chair_ready(self):
-        return None not in (self.sit_y, self.stand_y, self.chair_x, self.torso)
-
-    @property
-    def front_ready(self):
-        return None not in (self.front_torso, self.front_stand_y, self.shoulder_width)
 
     def rise(self, kp):
         """0 = seated, 1 = standing. Uses the hips, or the shoulders while the hips are hidden."""
@@ -53,18 +47,18 @@ class Calibration:
 def framing_problem(kp):
     """What to change so shoulders and hips are in the picture, or None."""
     if kp is None or (P.shoulder(kp) is None and P.hip(kp) is None):
-        return "I can't see you yet"
+        return L.CANT_SEE
     if P.shoulder(kp) is None:
-        return "I can't see your shoulders. Please tilt Renou back a little"
+        return L.NO_SHOULDERS
     if P.hip(kp) is None:
-        return "I can't see your hips. Please move back a little, or tilt Renou forward"
+        return L.NO_HIPS
     return None
 
 
 def facing_problem(kp):
     width = P.facing(kp)
     if width is None or width < C.FACING_MIN * P.torso_length(kp):
-        return "Please turn to face me"
+        return L.TURN_TO_ME
     return None
 
 
@@ -94,7 +88,7 @@ class _Calibrate(Step):
         if self.told_at is None:
             self.told_at = frame.t
         problem = self.problem(frame.kp)
-        self.hud.hint = problem or "Good, hold still"
+        self.hud.hint = problem or L.STAY
         self.hud.live = {"checks": self.checks(frame.kp, problem), "still": round(self.still.share, 2)}
         if problem or frame.t - self.told_at < C.CAL_SETTLE_S:
             self.still.reset()
@@ -110,7 +104,7 @@ class _Calibrate(Step):
             self.asked_at = frame.t
 
     def overdue(self, problem):
-        self.say(f"{problem}." if problem else self.prompt)
+        self.say(problem or self.prompt)
 
     def checks(self, kp, problem):
         """[[what Renou needs, does it have it]] for the screen."""
@@ -133,11 +127,10 @@ class SitCalibration(_Calibrate):
     """Sitting can't be recognised from the shoulders and hips alone, so this trusts the person
     and StandCalibration checks it: no rise means they weren't sitting, and it starts again."""
     name, title = "sit", "Getting set up"
-    thanks = "Thank you."
+    thanks = L.SAT
 
     def __init__(self, cal, view="front"):
-        self.prompt = ("Please sit in the chair, facing me, with your feet flat on the floor." if view == "front"
-                       else "Please sit in the chair, side on to me, with your feet flat on the floor.")
+        self.prompt = L.SIT[view]
         super().__init__(cal)
         self.view = view
 
@@ -148,8 +141,8 @@ class SitCalibration(_Calibrate):
 
 class StandCalibration(_Calibrate):
     name, title = "stand", "Getting set up"
-    prompt = "Now please stand up tall, and stay by the chair."
-    thanks = "Lovely. I'm ready."
+    prompt = L.STAND
+    thanks = L.STOOD
 
     def __init__(self, cal, view="front"):
         super().__init__(cal)
@@ -166,13 +159,13 @@ class StandCalibration(_Calibrate):
     def problem(self, kp):
         issue = super().problem(kp)
         if issue is None and self._not_up(kp):
-            issue = "Please stand up when you're ready"
-        self.restart = issue == "Please stand up when you're ready"
+            issue = L.UP_WHEN_READY
+        self.restart = issue == L.UP_WHEN_READY
         return issue
 
     def overdue(self, problem):
         if self.restart:               # perhaps they were already standing the first time
-            self.say("Let's try that once more.")
+            self.say(L.ONCE_MORE)
             self.go_back = True
             self.phase = "outro"
         else:
@@ -188,8 +181,8 @@ class StandCalibration(_Calibrate):
 
 class FaceCalibration(_Calibrate):
     name, title = "face", "Turn to face me"
-    prompt = "Now please turn to face me, and stand up tall."
-    thanks = "Thank you. That's perfect."
+    prompt = L.FACE
+    thanks = L.FACED
 
     def __init__(self, cal, view="front"):
         super().__init__(cal)

@@ -2,14 +2,14 @@
 person has really left the chair and come back. Side on, and needs a 3 m walk, which may
 leave the picture."""
 import config as C
+import lines as L
 import pose as P
 from .chair_stand import ChairExercise
 
 
 class TimedUpAndGo(ChairExercise):
-    name, title = "tug", "Up and Go"
-    intro = ("Up and go. When I say go, stand up, walk to the line at your normal pace, turn around, "
-             "walk back, and sit down again.")
+    name, title = "tug", "Short walk"
+    intro = L.TUG
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -45,8 +45,8 @@ class TimedUpAndGo(ChairExercise):
                 seconds = round(elapsed, 1)
                 self.hud.big = f"{seconds:.1f}"
                 self.finish({"seconds": seconds, "discuss": seconds >= C.TUG_FLAG_S},
-                            f"Well done. That took {seconds:.1f} seconds.")
+                            L.tug_done(seconds))
                 return
-        self.hud.caption = "Walk back and sit down" if self.away else "Walk to the line, turn, and come back"
+        self.hud.caption = L.TUG_BACK if self.away else L.TUG_OUT
         if elapsed > C.TUG_MAX_S:
-            self.finish({"seconds": None, "discuss": False}, "Let's leave that one there. I couldn't time it.")
+            self.finish({"seconds": None, "discuss": False}, L.TUG_STOPPED)

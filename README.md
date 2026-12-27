@@ -1,34 +1,49 @@
 # Renou Level 1 (a Mac, and a TV if there is one)
 
 Code for Level 1 in `renou-prototyping-approaches-2026-12-05.md`. One full Renou session on a Mac:
-wake word or button → "uncover the camera" → sit and stand once → the exercises → results →
-"cover the camera". Nothing is saved except numbers.
+wake word or button → "is someone with you today?" → uncover the camera → sit and stand once → the exercises → results →
+cover the camera. Nothing is saved except numbers.
 
 **The TV and Renou are two separate things (27 Dec 2026).** Nothing on the TV can be clicked. Everything is
-done by voice or with the buttons on Renou, and the TV always lists what can be done right now ("Say or press").
-The word on the TV is also what to say and what's printed on the button.
+done by voice or with the buttons on Renou, and the TV always shows the marks of the buttons that work right now.
+Where there's time to read (learning, resting, paused), it also spells out what to say.
 
 | On Renou | Say (once a session has begun) | Does | Key on the Mac |
 |---|---|---|---|
-| Big button, ringed by light | "Pause" or "Stop"; "Carry on"; "Start now"; "Done" | Start, pause, carry on, end a rest, close the results | space |
-| Skip | "Skip" | Skips this part | `s` |
-| More rest | "More rest" | 15 more seconds, during a rest | `m` |
+| Big button, ringed by light | "Just me"; "Pause" or "Stop"; "Carry on"; "Start now"; "Done" | Start, "just me", pause, carry on, end a rest, close the results | space |
+| Skip | "Skip" | Skips this exercise. Not offered during set-up, which every exercise needs | `s` |
+| More (+) | "Someone's with me"; "More rest" | Answers the first question; 15 more seconds, during a rest | `m` |
 | Finish, set apart from the others | "Finish" | Ends the session and shows results | Esc |
-| (none) | "Foot moved" | For the helper, during a balance hold | `b` |
+| (none) | "Foot moved" | For the helper, if there is one, during a balance hold | `b` |
 
 - "Hey Jarvis" starts a session. After that no wake word is needed. More ways to say each command: `ALSO_SAY` in `config.py`.
-- A teal edge on a small button means it does something now. The big button's rings are orange while waiting or paused, teal once Renou is on.
+- The big button is orange, and so is its label on the TV. A small button that does something now is white with a dark edge; the rest fade into the body. The ring round the big button lights up when it does something, and breathes slowly while Renou waits.
 - **Without a TV**, one window shows the prototype: a TV on a stand, with Renou in front of it. Click Renou's buttons, or click a
   phrase to stand in for saying it. `f` fills the screen with the TV alone.
 - **With a TV**, `--tv` puts the TV picture full screen on it and Renou's buttons in a window on the Mac.
 
+**On your own, or with someone (27 Dec 2026).** Renou asks this first, every time, and nothing starts until it's answered
+(after 90 seconds without an answer it goes back to the clock).
+- *Someone's with me:* the helper is asked to stay close for balance, turning and reaching, and can say "foot moved". Balance has all four stances.
+- *Just me:* balance, turning, reaching and marching are done with the chair in reach, nothing mentions a helper, and balance stops after heel to toe.
+  Standing on one leg is left out because it needs someone beside you. The result reads "3 of 3" and is only compared with other times on your own.
+
+**How Renou talks.** Every spoken line, and nearly every caption, is in `lines.py`, in plain English, with a helper and an on-your-own version where they differ.
+Change the words there, then run `python setup_models.py` once to record the new ones. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M),
+an open model that runs on this Mac with no internet. To try another voice, change `VOICE` in `config.py` (`af_bella`, `bf_emma`…) and run setup again.
+Lines that never change are recorded once into `voice-cache/`; lines with someone's numbers in them are made on the spot and never saved.
+
 **What's on the TV.** Made to be read from across the room: the smallest words are about 38 pixels high on a 1080p TV, and
 nothing important is near the edges, where some TVs cut the picture off.
-- A drawn coach shows each movement while Renou explains it, then moves to the corner while the person gets into place.
-- The background says what's happening from across the room: light = listen, teal = go, light blue = rest, orange = paused.
-- Colours and type are the team's, from their Figma file (`web/brand.css`).
-- A live gauge shows what's being measured: how far up you've stood, each arm's angle, sway, turn, reach, distance walked.
-- A bar across the whole screen shows time used up.
+- The camera fills the screen from set-up to the last exercise, as in Apple Fitness+. Everything else floats in small see-through windows at the edges:
+  the dial top left, which exercise top right, what to do bottom left, the buttons bottom right.
+  The buttons are marks only, in one pill-shaped frame that turns light or dark gray, whichever stands out from the picture behind it. The middle, where arms and hands go, stays clear, and
+  the top right window fades if a head or a hand is behind it.
+- A drawn coach shows each movement in a large window while Renou explains it. The window then closes down to the dial, with the coach inside it while the person gets into place.
+- Colours and typeface are the team's, from their Figma file (`web/brand.css`), flat, no gradients; a test checks it. Warm grays do almost everything, orange 70
+  (`#b05215`, "Brown" in the file) is only for the main button, and teal only says Renou is watching or an exercise is done.
+- The windows' colour says what's happening from across the room: white = listen, dark = go, mid gray = rest, brown-gray = paused.
+- The dial's outer ring is time. Inside it is what's being measured: how far up you've stood, each arm's angle, sway, turn, reach, distance walked.
 - 15 seconds of rest between exercises. The big button starts sooner; "More rest" adds 15 seconds.
 - Captions follow the voice one sentence at a time. Soft sounds mark each stand, each full balance hold and each finished exercise.
 - Results show a small trend line once there's an earlier session measured the same way.
@@ -38,8 +53,8 @@ accuracy and confidence, but it never asks for them.
 
 | Space | Exercises, in order |
 |---|---|
-| `--space small` (default) | chair stand, arm raise, five stands, balance, turn on the spot, reach forward, step test |
-| `--space large` | chair stand, Timed Up and Go (3 m walk), balance, step test |
+| `--space small` (default) | stand and sit (chair stand), arm raise, five quick stands, balance, turn on the spot, reach forward, march on the spot (step test) |
+| `--space large` | stand and sit, short walk (Timed Up and Go, 3 m), balance, march on the spot |
 
 **Status (14 Dec 2026):** the code was lost and rebuilt from this README. Tested on this Mac with the
 simulated person, a sample photo played as camera video, and synthetic speech. **Not yet run with the real
@@ -62,7 +77,10 @@ python app.py --participant P01 --height-cm 165
 3. **With a TV:** connect it by HDMI, choose Extended Display (not mirroring) in System Settings → Displays, pick the TV as the
    sound output, and add `--tv` to the command.
 
-No camera or mic needed: `python app.py --sim`. All the keys are listed in the next section.
+**Or double-click `Start Renou.command`.** It does the same through Terminal, with the results saved under `guest`. Use it if Renou can't open the camera:
+macOS gives camera access to the app that starts Renou, and some apps, such as code editors, can't ask for it.
+
+No camera or mic needed: `python app.py --sim`. That shows a simulated person, not you. All the keys are listed in the next section.
 
 If `.venv` is missing or broken, follow the full setup below.
 
@@ -73,7 +91,7 @@ git clone https://github.com/ArnavKhair/anou_renou.git
 cd anou_renou
 python3.11 -m venv .venv && source .venv/bin/activate     # 3.11 or 3.12
 pip install -r requirements.txt
-python setup_models.py                  # pose model, "hey jarvis" wake word, speech model for commands (once)
+python setup_models.py                  # pose models, voice, wake word, speech model for commands: about 440 MB, once
 
 python app.py --sim                     # 1. no camera: watch a stick figure do a whole session
 python pose_source.py --preview         # 2. built-in camera: skeleton + FPS; aim for 15+ fps
@@ -107,8 +125,8 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
   It's fine if the walk goes out of the picture. The person turns to face the camera for balance and the step test.
 
 **Both**
-- A helper stands beside anyone doing balance, turning, reaching or the Up and Go, and says "foot moved" (or presses `b`) during balance
-  if one does. With the feet out of view, Renou can miss that.
+- With a helper: they stand beside the person for balance, turning, reaching and the short walk, and say "foot moved" (or press `b`) during balance
+  if one does. On your own: the chair goes right beside you, within reach. For user tests, have someone in the room either way. With the feet out of view, Renou can miss that.
 - **Camera:** the Mac's built-in camera is the default.
 - **Shutter:** a sticky note or a slide-on webcam cover over the built-in camera.
 - If an iPhone is nearby, macOS offers it as a camera too, and it can take number 0. Renou looks for the
@@ -120,20 +138,22 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | File | What it does |
 |---|---|
 | `app.py` | Session state machine, main loop, `--sim`, `--record`, `--replay` |
-| `pose_source.py` | Camera + MediaPipe Pose Landmarker (VIDEO mode), One Euro smoothing, brightness for the shutter. Swap for depth in Level 2/3 |
+| `pose_source.py` | Camera + MediaPipe Pose Landmarker: the most accurate model on the Mac's graphics chip, or a smaller one if that won't run. Brightness for the shutter. Swap for depth in Level 2/3 |
+| `steady.py` | Keeps the tracked body from jumping about: puts swapped left and right limbs back, ignores jumps no body could make, keeps limbs their real length, bridges short gaps, then smooths |
+| `lines.py` | Everything Renou says |
 | `pose.py` | Keypoint helpers (torso length, facing, arm angle, what's in view) |
-| `calibrate.py` | "Please sit" / "Please stand", plus "Face me" in a large space |
+| `calibrate.py` | Sitting and standing once, plus facing Renou in a large space |
 | `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `step_test.py` also has the dual-task march, off by default |
-| `voice.py` | macOS `say` in the background; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
+| `voice.py` | Renou's voice: Kokoro, or the Mac's own voice if it isn't downloaded; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
 | `screen.py` | Decides what the TV says and shows, and which commands work right now, as plain data |
 | `web.py` | Sends that and the camera picture to the TV page, and only the words to Renou's buttons. This computer only, at a secret address that changes every run |
-| `web/` | The TV: `index.html`, `page.js`, `style.css`, and `figure.js` for the coach. Renou and the room: `room.html`, `room.js`, `room.css`. Shared: `link.js`, `renou.css`, `brand.css`. `FEED_MODE` in config: `video`, or `skeleton`/`silhouette` for a drawn figure |
+| `web/` | The TV: `index.html`, `page.js`, `style.css`, `dial.js` for the dial and `figure.js` for the coach. Renou and the room: `room.html`, `room.js`, `room.css`. Shared: `link.js`, `renou.css`, `brand.css`. `FEED_MODE` in config: `video`, or `skeleton`/`silhouette` for a drawn figure |
 | `overlay.py` | The old window (`--plain`) and the camera check |
 | `results.py` | Saves numbers to `results/<participant>.jsonl`, compares with the last session measured the same way |
 | `chair_check.py` | Optional YOLO chair check; runs only if `pip install ultralytics` |
 | `sim.py` | Simulated person for `--sim` and the tests |
 | `config.py` | All thresholds, camera index, wake word, exercise list |
-| `setup_models.py` | Downloads the pose and wake word models (once) |
+| `setup_models.py` | Downloads the models (once) and records Renou's lines (again after changing them) |
 
 ## How each exercise decides
 
@@ -171,7 +191,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 20 tests of the TV, buttons and voice commands (`test_screen.py`), one of the brand's contrast and 29 logic tests with the simulated person: full sessions in both spaces, with and
+`python -m pytest tests -q` runs 29 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) and 32 logic tests with the simulated person: full sessions in both spaces, with and
 without legs in view; every exercise against a known truth; balance breaks; a step during reaching; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
@@ -188,8 +208,12 @@ These prove the logic follows its rules, not that it matches real people. The pl
 - The mic is now open during a session, not just while waiting for "hey jarvis". Sound is handled on this Mac and never kept, but tell people. Renou's "Listening" light shows when.
 - The new screen has been checked with the simulated person and with a fake camera feeding the real pose software (30 fps, nobody in
   the picture). It hasn't been tried with a real person, or from 2 m away with older adults.
-- Captions follow the voice by estimating its speed (`SAY_RATE`), so they can drift slightly within a long instruction.
-- The rest length, the 15 seconds, is a guess. The gauges only show the measurements; they don't change them.
+- The steadying was tuned on a made-up body with known joints and one clip of real people walking, not on older adults doing these exercises. The `STEADY_` values in `config.py` are first guesses.
+- The skeleton runs up to about 0.07 s behind the picture. That's the price of steadiness; it's too little to matter for the timings here.
+- Someone on their own could still fall. The on-your-own version is a design choice for the prototype, not a clinically checked one: have it reviewed before anyone uses it unattended.
+- The voice used to crackle when the Mac was busy. It now keeps 0.2 s of sound in hand (`SOUND_RESERVE_S`); if it's ever heard again on a slower Mac, raise that to 0.3.
+- The voice's sound is matched to nobody real. One of the parts it uses to work out pronunciation (espeak-ng) has a GPL licence, which matters if Renou is ever sold; the voice itself is Apache 2.0.
+- The rest length, the 15 seconds, is a guess. The dial only shows the measurements; it doesn't change them.
 - Not tried yet: the real built-in camera, real microphone input, macOS permission prompts, and the optional
   chair check (`ultralytics` wasn't installed).
 - The shutter check looks for a dark or a flat, featureless picture. Try it with your actual sticky note or

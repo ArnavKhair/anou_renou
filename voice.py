@@ -1,4 +1,4 @@
-"""Renou's voice (macOS `say`, in the background) and ears: openWakeWord for the wake word, then
+"""Renou's voice (Kokoro, a natural-sounding open model) and ears: openWakeWord for the wake word, then
 Vosk for a short list of commands. Both run on this Mac and keep no sound.
 
     python voice.py --say "Hello"
@@ -6,8 +6,11 @@ Vosk for a short list of commands. Both run on this Mac and keep no sound.
     python voice.py --test-commands
 """
 import argparse
+import hashlib
 import json
+import os
 import queue
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,21 +18,151 @@ import threading
 import time
 import wave
 from collections import deque
+from concurrent.futures import Future
 from pathlib import Path
 
 import numpy as np
 
 import config as C
+import lines as L
 
 
-# Cues that start a clock. `say` takes about a second to get going, which would add to
-# every Up and Go time, so these are turned into sound once and then played instantly.
-INSTANT = ("Go!", "Hold.")
+CACHE = Path(__file__).parent / "voice-cache"
 
 
-def say_command(text, *extra):
-    voice = ["-v", C.SAY_VOICE] if C.SAY_VOICE else []
-    return ["say", "-r", str(C.SAY_RATE), *voice, *extra, "--", text]
+class Kokoro:
+    """The natural voice: an open model that runs on this Mac, with no internet."""
+
+    def __init__(self):
+        model, voices = (Path(__file__).parent / p for p in C.VOICE_MODEL)
+        if not (model.exists() and voices.exists()):
+            raise FileNotFoundError("the voice isn't downloaded")
+        self.files = str(model), str(voices)
+        self.model = None                          # it takes a second to load, and the app has to wait while it does
+        self.name = f"{C.VOICE} {C.VOICE_SPEED}"
+
+    def load(self):
+        if self.model is None:
+            from kokoro_onnx import Kokoro as Model
+            self.model = Model(*self.files)
+
+    def __call__(self, text):
+        self.load()
+        sound, rate = self.model.create(text, voice=C.VOICE, speed=C.VOICE_SPEED, lang="en-us")
+        return (np.clip(sound, -1, 1) * 32767).astype(np.int16), rate
+
+
+class MacVoice:
+    """The Mac's built-in voice, for when the natural one isn't there."""
+    name = f"say {C.SAY_VOICE} {C.SAY_RATE}"
+
+    def __init__(self):
+        if shutil.which("say") is None:
+            raise FileNotFoundError("this computer has no built-in voice")
+
+    def __call__(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "line.wav"
+            voice = ["-v", C.SAY_VOICE] if C.SAY_VOICE else []
+            subprocess.run(["say", "-r", str(C.SAY_RATE), *voice, "-o", str(path), "--data-format=LEI16@24000",
+                            "--", text], check=True, timeout=20)
+            return read_wav(path)
+
+
+def open_voice():
+    for kind in (Kokoro, MacVoice):
+        try:
+            return kind()
+        except Exception as e:
+            print(f"{'The natural voice' if kind is Kokoro else 'Speech'} is off ({e}). "
+                  "Run `python setup_models.py`.")
+    return None
+
+
+def read_wav(path):
+    with wave.open(str(path)) as w:
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16), w.getframerate()
+
+
+def trim(sound, rate):
+    """Without the silence at either end, so that "Go!" starts the clock on time."""
+    loud = np.flatnonzero(np.abs(sound.astype(int)) > 250)
+    return sound[max(loud[0] - rate // 100, 0):loud[-1] + rate // 12] if len(loud) else sound
+
+
+class Studio:
+    """Turns sentences into sound, one at a time, on a thread of its own. Sentences that never change are kept in
+    voice-cache/, so they play at once. Ones with someone's numbers in them are made fresh and never saved."""
+
+    def __init__(self, voice):
+        self.voice = voice
+        self.keep = set(L.fixed())
+        self.ready = {}                            # text: Future
+        self.jobs = queue.PriorityQueue()
+        self.lock = threading.Lock()
+        self.count = 0
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def path(self, text):
+        return CACHE / (hashlib.sha256(f"{self.voice.name}|{text}".encode()).hexdigest()[:20] + ".wav")
+
+    def order(self, text, soon=True):
+        """A Future of (samples, rate)."""
+        with self.lock:
+            job = self.ready.get(text)
+            if job is None or job.done() and job.exception():
+                job = Future()
+                if text in self.keep:
+                    self.ready[text] = job
+            elif job.done() or not soon:
+                return job
+            self.count += 1                        # asked for again but not made yet: to the front of the queue
+            self.jobs.put((0 if soon else 1, self.count, text, job))
+            return job
+
+    def _run(self):
+        while True:
+            _, _, text, job = self.jobs.get()
+            if job.done():
+                continue
+            try:
+                job.set_result(self._make(text))
+            except Exception as e:
+                job.set_exception(e)
+
+    def _make(self, text):
+        path = self.path(text)
+        if text in self.keep and path.exists():
+            return read_wav(path)
+        sound, rate = self.voice(text)
+        sound = trim(sound, rate)
+        if text in self.keep:
+            CACHE.mkdir(exist_ok=True)
+            part = path.with_suffix(f".{os.getpid()}")
+            with wave.open(str(part), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(rate)
+                w.writeframes(sound.tobytes())
+            part.rename(path)                      # so a half-written one is never played
+        return sound, rate
+
+
+def prepare(report=print):
+    """Make every line that never changes, and clear out sound for lines that have since been rewritten."""
+    voice = open_voice()
+    if voice is None:
+        return
+    studio = Studio(voice)
+    todo = [t for t in studio.keep if not studio.path(t).exists()]
+    if todo:
+        report(f"Recording {len(todo)} of Renou's lines (about {len(todo)} seconds)...")
+    for text in todo:
+        studio.order(text).result()
+    current = {studio.path(t) for t in studio.keep}
+    for old in CACHE.glob("*.wav"):
+        if old not in current:
+            old.unlink()
 
 
 class Speaker:
@@ -37,33 +170,20 @@ class Speaker:
     say() is called until the last word is out."""
 
     def __init__(self):
-        self.has_say = shutil.which("say") is not None
+        voice = open_voice()
+        self.studio = Studio(voice) if voice else None
         self.jobs = queue.Queue()
         self.lock = threading.Lock()
         self.pending = 0
         self.generation = 0        # goes up on hush(), so queued lines are dropped
-        self.proc = None
-        self.now_saying, self.began = "", 0.0
+        self.now_saying, self.began, self.sentence = "", 0.0, ""
         self.recent = deque(maxlen=3)              # [line, when it ended]
-        self.clips = self._make_clips() if self.has_say else {}
+        if self.studio:
+            if hasattr(voice, "load"):
+                voice.load()                       # now rather than in the middle of an exercise
+            for text in L.fixed():
+                self.studio.order(text, soon=False)
         threading.Thread(target=self._run, daemon=True).start()
-
-    @staticmethod
-    def _make_clips():
-        """{text: (samples, rate)}. Anything that fails just falls back to `say`."""
-        clips = {}
-        try:
-            import sounddevice  # noqa: F401  (needed to play them)
-            with tempfile.TemporaryDirectory() as folder:
-                for text in INSTANT:
-                    path = Path(folder) / "cue.wav"
-                    subprocess.run(say_command(text, "-o", str(path), "--data-format=LEI16@44100"),
-                                   check=True, timeout=10)
-                    with wave.open(str(path)) as w:
-                        clips[text] = np.frombuffer(w.readframes(w.getnframes()), np.int16), w.getframerate()
-        except Exception as e:
-            print(f"Timed cues will start late ({e}).")
-        return clips
 
     @property
     def speaking(self):
@@ -76,53 +196,147 @@ class Speaker:
 
     def echoes(self, phrase):
         """True if Renou has just said these words, so the mic probably heard the TV and not a person."""
-        now = time.monotonic()
-        return any(phrase in text.lower() and now - ended < C.ECHO_S for text, ended in list(self.recent))
+        now, words = time.monotonic(), re.compile(rf"\b{re.escape(phrase)}\b")
+        return any(words.search(text.lower()) and now - ended < C.ECHO_S for text, ended in list(self.recent))
 
     def say(self, text):
+        parts = L.split(text)
+        sounds = [self.studio.order(p) if self.studio else None for p in parts]
         with self.lock:
             self.pending += 1
-            self.jobs.put((self.generation, text))
+            self.jobs.put((self.generation, text, parts, sounds))
 
     def hush(self):
         """Stop now and forget anything queued."""
         with self.lock:
             self.generation += 1
-            if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
-            if self.clips:
-                import sounddevice as sd
-                sd.stop()
 
     def _run(self):
+        out = Loudspeaker()
         while True:
-            generation, text = self.jobs.get()
             try:
-                self._speak(generation, text)
+                job = self.jobs.get(timeout=C.SOUND_IDLE_S)
+            except queue.Empty:
+                out.close()
+                continue
+            try:
+                self._speak(out, *job)
             finally:
                 with self.lock:
                     self.pending -= 1
+                    if not self.pending:
+                        self.sentence = ""
 
-    def _speak(self, generation, text):
-        with self.lock:
-            if generation != self.generation:
-                return
-            print(f"Renou: {text}")
-            self.now_saying, self.began = text, time.monotonic()
-            self.recent.append([text, float("inf")])
-            clip = self.clips.get(text)
-            if clip:
-                import sounddevice as sd
-                sd.play(*clip, latency="low")
-            elif self.has_say:
-                self.proc = subprocess.Popen(say_command(text))
-        if clip:
-            sd.wait()
-        elif self.has_say:
-            self.proc.wait()
-        else:
-            time.sleep(len(text) / 15)
-        self.recent[-1][1] = time.monotonic()
+    def _speak(self, out, generation, text, parts, sounds):
+        def wanted():
+            return generation == self.generation
+
+        if not wanted():
+            return
+        print(f"Renou: {text}")
+        self.now_saying, self.began = text, time.monotonic()
+        heard = [text, float("inf")]
+        self.recent.append(heard)
+        out.open()
+        for i, (part, sound) in enumerate(zip(parts, sounds)):
+            if i:
+                out.play(np.zeros(int(C.VOICE_PAUSE_S * out.RATE), np.int16), wanted)
+            while sound and not sound.done() and wanted():
+                time.sleep(0.01)                   # still being made
+            if not wanted():
+                break
+            self.sentence = part
+            try:
+                clip = sound.result()[0] if sound else None
+            except Exception as e:                 # the captions carry on without it
+                clip = None
+                print(f"Couldn't say that ({e}).")
+            out.play(np.zeros(len(part) * out.RATE // 15, np.int16) if clip is None else soft_edges(clip), wanted)
+        out.finish()
+        heard[1] = time.monotonic()
+
+
+class Loudspeaker:
+    """Plays sound through a stream that keeps C.SOUND_RESERVE_S of it in hand.
+
+    sd.play() isn't used: it asks Python for the next sliver of sound more than a thousand times a second, and
+    whenever the camera work or the voice model kept Python busy for longer than the speaker could wait, it crackled.
+    Here the sound card empties a buffer by itself, and Python only has to top it up now and then.
+
+    A new stream starts with a third of a second of silence, so one stays open from line to line: "Go!" mustn't be late."""
+    RATE = 24000                                   # both voices
+    PIECE = 240                                    # 10 ms
+
+    def __init__(self):
+        self.stream, self.size = None, 0
+
+    def open(self):
+        if self.stream:
+            return
+        try:
+            import sounddevice as sd
+            self.stream = sd.OutputStream(samplerate=self.RATE, channels=1, dtype="int16", latency=0.1)
+            self.stream.start()
+            # Let the silence run out. Once the free space stops growing, that's how much the buffer holds
+            start = grew = time.monotonic()
+            self.size = 0
+            while time.monotonic() - grew < 0.2 and time.monotonic() - start < 1 or not self.size:
+                if self.stream.write_available > self.size:
+                    self.size, grew = self.stream.write_available, time.monotonic()
+                if time.monotonic() - start > 2:
+                    raise RuntimeError("the loudspeaker isn't playing")
+                time.sleep(0.005)
+        except Exception as e:                     # the captions carry on without it
+            self.stream = None
+            print(f"No sound ({e}).")
+
+    def close(self):
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+
+    def in_hand(self):
+        """Seconds of sound the loudspeaker still has to play."""
+        free = self.stream.write_available
+        self.size = max(self.size, free)
+        return (self.size - free) / self.RATE
+
+    def play(self, sound, wanted):
+        """Hands over all of it, or fades out if it's no longer `wanted()`. The last of it is still to be heard."""
+        if self.stream is None:
+            end = time.monotonic() + len(sound) / self.RATE
+            while wanted() and time.monotonic() < end:
+                time.sleep(0.01)
+            return
+        try:
+            for at in range(0, len(sound), self.PIECE):
+                piece = sound[at:at + self.PIECE]
+                while self.in_hand() > C.SOUND_RESERVE_S:
+                    time.sleep(0.005)
+                if not wanted():                   # stopping dead would click
+                    piece = (piece * np.linspace(1, 0, len(piece))).astype(np.int16)
+                    self.stream.write(piece.reshape(-1, 1))
+                    return
+                self.stream.write(piece.reshape(-1, 1))
+        except Exception as e:                     # unplugged, for one; the next line opens a new stream
+            print(f"The sound stopped ({e}).")
+            self.close()
+
+    def finish(self):
+        """Waits until everything has been heard."""
+        if self.stream:
+            end = time.monotonic() + self.in_hand() + 0.3
+            while self.in_hand() > 0 and time.monotonic() < end:
+                time.sleep(0.005)
+
+
+def soft_edges(sound, fade=96):
+    """4 ms of fade at each end, so that no sentence starts or ends with a tick."""
+    shape = np.ones(len(sound))
+    n = min(fade, len(sound) // 2)
+    if n:
+        shape[:n], shape[-n:] = np.linspace(0, 1, n), np.linspace(1, 0, n)
+    return (sound * shape).astype(np.int16)
 
 
 class _Ears:

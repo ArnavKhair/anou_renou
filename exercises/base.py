@@ -10,6 +10,7 @@ the result says which it was and how far to trust it.
 from dataclasses import dataclass, field
 
 import config as C
+import lines as L
 import pose as P
 
 
@@ -99,12 +100,14 @@ class Exercise(Step):
     uses = "front"                 # which calibration it needs: "chair" or "front"
     trust = "medium"               # confidence from shoulders and hips alone
     steady_helps = False           # steady tracking is enough for high confidence
-    intro = ""
+    intro = ""                     # or one version with a helper and one without, see lines.py
     not_ready = ""                 # spoken if the start position isn't reached
-    go = "Go!"                     # None = run() handles its own starts
+    go = L.GO                      # None = run() handles its own starts
 
     def __init__(self, cal):
         super().__init__(cal)
+        self.intro = L.pick(self.intro, cal.alone)
+        self.cheered = set()
         self.t0 = None             # when "Go" was said
         self.hud.caption = self.intro
         self._ready_since = None
@@ -147,7 +150,7 @@ class Exercise(Step):
         if frame.t - self._ready_since >= C.READY_HOLD_S:
             self.hud.hint = ""
             if self.go:
-                self.say("Ready?")
+                self.say(L.READY)
                 self.phase = "ready"
             else:
                 self._start(frame.t)
@@ -158,6 +161,12 @@ class Exercise(Step):
             self.say(self.go)
         self.t0 = t
         self.phase = "running"
+
+    def cheer(self, line):
+        """A few words along the way. Each one only once."""
+        if line not in self.cheered:
+            self.cheered.add(line)
+            self.say(line)
 
     def finish(self, result, line):
         self.result = {**result, **self.evidence.judge(self.trust, self.steady_helps)}

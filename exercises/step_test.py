@@ -6,6 +6,7 @@ knees go, so that number is only ever an estimate."""
 import math
 
 import config as C
+import lines as L
 import pose as P
 from .base import Exercise, plural
 
@@ -107,26 +108,20 @@ class _March(Exercise):
 
 
 class StepTest(_March):
-    name, title = "step_test", "Step test"
-    intro = ("Step test. Please stand facing me. When I say go, march on the spot for two minutes, lifting each knee "
-             "about halfway to your hip. You can slow down or rest, and hold on to something if you need to.")
-
-    def __init__(self, cal):
-        super().__init__(cal)
-        self.halfway_said = False
+    name, title = "step_test", "March on the spot"
+    intro = L.STEPS
 
     def run(self, frame, speaking):
         left = C.STEP_S - (frame.t - self.t0)
         if left <= 0:
-            n, about = self.count(), "" if self.evidence.full_body else "about "
-            self.finish({"steps": n}, f"Time. You did {about}{plural(n, 'step')}. Great work.")
+            n = self.count()
+            self.finish({"steps": n}, L.steps_done(n, not self.evidence.full_body))
             return
         self.march(frame)
-        if not self.halfway_said and left <= C.STEP_S / 2:
-            self.say("Halfway there.")
-            self.halfway_said = True
-        self.hud.caption = ("March on the spot, knees up to the line" if self.hud.guide_y
-                            else "March on the spot, knees up")
+        for at, line in L.STEPS_CHEERS.items():
+            if at - 1 < left <= at:
+                self.cheer(line)
+        self.hud.caption = L.STEPS_LINE if self.hud.guide_y else L.STEPS_NOW
         self.hud.hint = self.hud.clock = f"{int(left) // 60}:{int(left) % 60:02d} left"
         self.hud.progress = 1 - left / C.STEP_S
 
@@ -134,7 +129,7 @@ class StepTest(_March):
 class DualTaskMarch(_March):
     """March normally, then while counting back by 3s. The result is the change in pace."""
     name, title = "dual_task", "March and count"
-    intro = "Now an easy march on the spot, facing me, at your own pace. Start when I say go."
+    intro = L.DUAL
     up_at, down_at = C.DUAL_KNEE_UP_AT, C.DUAL_KNEE_DOWN_AT
 
     def __init__(self, cal):
@@ -146,15 +141,14 @@ class DualTaskMarch(_March):
     def run(self, frame, speaking):
         if self.waiting:               # between the two halves
             if not speaking:
-                self.say("Go!")
+                self.say(L.GO)
                 self.t0, self.waiting = frame.t, False
             return
         left = C.DUAL_S - (frame.t - self.t0)
         if left > 0:
             self.march(frame)
             self.hud.guide_y = None    # any comfortable height will do here
-            self.hud.caption = ("March and count back by threes, out loud" if self.part
-                                else "March at your own pace")
+            self.hud.caption = L.DUAL_COUNT_NOW if self.part else L.DUAL_NOW
             self.hud.hint = plural(int(left) + 1, "second") + " left"
             self.hud.clock = f"{int(left) + 1} s left"
             self.hud.progress = 1 - left / C.DUAL_S
@@ -163,8 +157,7 @@ class DualTaskMarch(_March):
         if self.part == 0:
             self.part, self.waiting = 1, True
             self._new_counters()
-            text = (f"Good. Now do the same again, and count back by threes from {C.DUAL_START_NUMBER}, out loud. "
-                    "Ready?")
+            text = L.DUAL_COUNT
             self.say(text)
             self.hud.caption, self.hud.big, self.hud.progress, self.hud.hint = text, "", None, ""
             self.hud.clock = ""
@@ -173,4 +166,4 @@ class DualTaskMarch(_March):
         plain, dual = (round(c[which] * 60 / C.DUAL_S, 1) for c in self.counts)
         change = round(100 * (dual - plain) / plain) if plain else None
         self.finish({"steps_per_min": plain, "steps_per_min_counting": dual, "change_percent": change},
-                    "And stop. Thank you, that's a tricky one.")
+                    L.DUAL_DONE)

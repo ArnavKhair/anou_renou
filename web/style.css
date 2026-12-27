@@ -2,157 +2,150 @@
    Laid out on a fixed 80 x 45 rem picture, so 1rem = 1/80 of the screen's width (24 px at 1080p) and it looks
    the same on any TV. For reading from across the room, words are at least 1.6rem (38 px at 1080p), and nothing
    that matters is within 4rem of the sides or 2rem of the top and bottom, where some TVs cut the picture off.
-   The background says what's happening: light = listen, teal = go, light blue = rest, orange = paused. */
+   The camera fills the screen. Everything else floats over its edges, so the middle, where arms and hands go, stays
+   clear: the dial top left, which exercise top right, what to do bottom left, the buttons bottom right. */
 :root { font-size: min(1.25vw, 2.22222vh); }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; cursor: none; }
-body { display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 600 1.9rem/1.25 var(--font); transition: background-color .5s; user-select: none; }
-/* the app's warm corners, only while listening */
-body::before { content: ""; position: fixed; inset: 0; background: radial-gradient(60% 70% at 0 0, #ffd1b3, transparent), radial-gradient(55% 60% at 100% 100%, #fff3ec, transparent); transition: opacity .5s; }
-body:is([data-scene=ready], [data-scene=go], [data-scene=done], [data-scene=rest], [data-scene=paused])::before { opacity: 0; }
+body { display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 400 1.8rem/1.3 var(--font); user-select: none; }
 #tv-safe { position: relative; width: 80rem; height: 45rem; overflow: hidden; }
 #tv-safe > * { position: absolute; }
 ul, ol { list-style: none; padding: 0; }
+h1 { font-weight: 600; letter-spacing: -.025em; }
 
-/* ---- the picture: flush to the top and right edges, exactly 16:9 like the camera */
-#stage { right: 0; top: 0; width: 56rem; height: 31.5rem; overflow: hidden; background: var(--panel); transition: background-color .5s; }
-#view, #demo { width: 100%; height: 100%; display: block; }
-#coach { position: absolute; inset: 0; background: var(--panel); transition: inset .7s cubic-bezier(.3, .8, .3, 1), border-radius .7s, opacity .4s, background-color .5s; overflow: hidden; }
-#coach span { display: none; }
-.live #coach { inset: auto; right: 4rem; bottom: 1.6rem; width: 14.5rem; height: 17rem; border-radius: 1.3rem; background: #ffffff; color: #6c2b00; box-shadow: 0 0 0 .1rem #ddd5cf; }
-.live #coach span { display: block; position: absolute; left: 1.2rem; top: .9rem; font-size: 1.6rem; line-height: 1.1; }
-.live #coach #demo { position: absolute; inset: 2.8rem 0 0; height: calc(100% - 2.8rem); }
-.swap.live #coach { right: auto; left: 1.6rem; }
-.alone #coach, .shut #coach { opacity: 0; }
-#tag { position: absolute; left: 1.4rem; bottom: 1.4rem; font-size: 1.6rem; line-height: 1; background: var(--bg); padding: .7rem 1.2rem; border-radius: 3rem; }
-#tag:empty { display: none; }
-#flash { position: absolute; inset: 0; display: grid; place-items: center; font-size: 19rem; line-height: 1; font-weight: 700; color: #ffffff; background: rgba(27, 76, 85, .65); opacity: 0; }
-#flash.show { animation: flash .9s; }
-@keyframes flash { 0% { opacity: 0; transform: scale(.7); } 18%, 55% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.15); } }
+/* ---- the picture: the whole screen */
+#stage { inset: 0; background: #c7bdb6; overflow: hidden; }
+#view { width: 100%; height: 100%; display: block; transition: opacity .4s; }
+#view.new { animation: appear .5s ease-out; }
+@keyframes appear { from { opacity: 0; } }
+[data-scene=paused] #stage { background: #837871; }
+[data-scene=paused] #view { opacity: .35; }
+#lens { position: absolute; inset: 0 0 0 34rem; display: none; place-items: center; }
+#lens .eye { font-size: 2.5rem; }
+.shut #lens { display: grid; }
+.shut #view { visibility: hidden; }
 
-/* time used up, across the whole screen */
-#bar { left: 0; top: 31.5rem; width: 100%; height: .9rem; background: var(--line); }
-#bar i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--hot); }
-#bar.none { visibility: hidden; }
+/* ---- windows */
+.window { background: var(--glass); backdrop-filter: blur(1rem); border-radius: 2.2rem; transition: background-color .35s, color .35s, opacity .35s; }
 
-#camera { right: 4rem; top: 2.2rem; display: flex; align-items: center; gap: .8rem; font-size: 1.6rem; line-height: 1; background: #ffffff; color: #564c47; padding: .8rem 1.4rem; border-radius: 3rem; }
-#camera i { width: 1.1rem; height: 1.1rem; border-radius: 50%; border: .2rem solid #564c47; }
-#camera.on { background: #2d727e; color: #ffffff; }
-#camera.on i { background: #a4f04c; border-color: #a4f04c; }
+/* the dial. The outer ring is time; inside it is the coach, or whatever Renou is measuring.
+   While a movement is being explained it opens up to show the coach large, then closes down to the dial again */
+#dial { left: 4rem; top: 2.6rem; width: 17rem; height: 17rem; border-radius: 8.5rem; overflow: hidden; transition: background-color .35s, color .35s, width .6s cubic-bezier(.4, 0, .1, 1), height .6s cubic-bezier(.4, 0, .1, 1), border-radius .6s; }
+[data-scene=learn] #dial { width: 26rem; height: 27rem; border-radius: 2.2rem; }
+#ring { width: 100%; height: 100%; display: block; }
+#count { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+#count.none { visibility: hidden; }
+#count.timed { padding-bottom: 1.6rem; }
+#big { font-size: 7.4rem; line-height: 1; font-weight: 300; letter-spacing: -.04em; }
+#big.long { font-size: 4.5rem; }
+#big.word { font-size: 3.6rem; font-weight: 400; letter-spacing: -.03em; }
+#big.pop { animation: pop .4s; }
+@keyframes pop { 30% { transform: scale(1.1); } }
+#unit, #about { font-size: 1.6rem; line-height: 1.1; color: var(--soft); }
+#clock { position: absolute; left: 0; right: 0; bottom: 1.9rem; text-align: center; font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* resting: what's coming next */
+#next { display: none; left: 4rem; top: 20.6rem; width: 17rem; height: 13rem; overflow: hidden; }
+#coming { width: 100%; height: 100%; display: block; }
+[data-scene=rest] #next { display: block; }
+
+/* which exercise. It fades when a head or a hand is behind it (makeWay in page.js) */
+#what.aside { opacity: 0; }
+#what { right: 4rem; top: 2.6rem; width: 24rem; padding: 1.5rem 1.7rem; }
+#title { font-size: 2.1rem; line-height: 1.1; white-space: nowrap; }
+#where { font-size: 1.6rem; line-height: 1; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#rail { display: flex; gap: .4rem; margin-top: 1.2rem; }
+#rail li { flex: 1; height: .4rem; border-radius: .2rem; font-size: 0; background: var(--line); transition: background-color .4s; }
+#rail :is(.done, .now) { background: var(--ink); }
+#rail .now { flex: 2; }
+#hint { font-size: 1.6rem; line-height: 1.2; color: var(--soft); margin-top: 1.1rem; }
+#hint:empty, #facts:empty, #rail:empty { display: none; }
+#facts { font-size: 1.7rem; line-height: 1.45; color: var(--soft); margin-top: 1.1rem; }
+#facts li.loud { color: var(--ink); font-weight: 600; }
+#status { display: flex; align-items: center; justify-content: space-between; margin-top: 1.2rem; }
+#status p { display: flex; align-items: center; gap: .7rem; font-size: 1.6rem; line-height: 1; color: var(--soft); white-space: nowrap; }
+#status i { width: .9rem; height: .9rem; border-radius: 50%; border: .16rem solid var(--soft); }
+#status .on i { background: var(--sign); border-color: var(--sign); }
+
+/* what to do */
+#caption { left: 4rem; bottom: 2.6rem; max-width: 44rem; padding: 1.3rem 1.8rem; font-size: 2.7rem; line-height: 1.22; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+#caption:empty { display: none; }
+#caption.new { animation: rise .4s; }
+@keyframes rise { from { opacity: 0; transform: translateY(.6rem); } }
+
+/* what can be pressed: marks in one pill-shaped frame, the main one orange, as on Renou.
+   The frame is light or dark gray, whichever stands out from the picture behind it (suitButtons in page.js) */
+#legend { right: 4rem; bottom: 2.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .8rem; font-size: 1.7rem; line-height: 1; }
+#ways { display: flex; gap: .5rem; padding: .6rem; border-radius: 3rem; background: var(--grey-900); color: #ffffff; transition: background-color .5s, color .5s; }
+#ways.light { background: var(--grey-200); color: var(--grey-900); }
+#ways:empty { display: none; }
+#ways .cap { width: 4.6rem; height: 4.6rem; border: 0; }
+#ways .cap svg { width: 2.7rem; height: 2.7rem; }
+#ways .cap.space { background: var(--cta); color: var(--cta-ink); }
+/* the clock and the results have room for words */
+#ways.named { padding: 0; background: none; }
+#ways.named li { display: flex; align-items: center; gap: .7rem; height: 4rem; padding: 0 1.5rem 0 .75rem; border-radius: 2rem; white-space: nowrap; background: var(--cta); color: var(--cta-ink); font-weight: 600; }
+#ways.named .cap { width: 2.7rem; height: 2.7rem; background: var(--cta-ink); color: var(--cta); }
+#ways.named .cap svg { width: 58%; height: 58%; }
+#how, #helper { font-size: 1.6rem; padding: .9rem 1.3rem; border-radius: 1.7rem; background: var(--glass); backdrop-filter: blur(1rem); }
+:is(#how, #helper):empty { display: none; }
 
 /* what Renou heard */
-#heard { left: 50%; top: 2.2rem; font-size: 2.9rem; line-height: 1; font-weight: 700; padding: 1.2rem 2.2rem; border-radius: 4rem; background: #3f3734; color: #ffffff; opacity: 0; transform: translateX(-50%); }
+#heard { left: 50%; bottom: 14rem; font-size: 2.6rem; line-height: 1; font-weight: 600; padding: 1.3rem 2.2rem; border-radius: 4rem; background: var(--ink); color: var(--bg); white-space: nowrap; opacity: 0; transform: translateX(-50%); }
 #heard.show { animation: heard 1.9s; }
-@keyframes heard { 0% { opacity: 0; transform: translate(-50%, -1.5rem); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+@keyframes heard { 0% { opacity: 0; transform: translate(-50%, 1rem); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
 
-/* ---- the left-hand column */
-#side { left: 4rem; top: 2.4rem; width: 18.4rem; height: 28.2rem; display: flex; flex-direction: column; }
-#rail { display: flex; gap: .4rem; flex: none; }
-#rail li { flex: 1; height: .95rem; border-radius: 1rem; border: .14rem solid var(--soft); font-size: 0; transition: background-color .4s; }
-#rail li.done { background: var(--good); border-color: var(--good); }
-#rail li.skipped { height: .15rem; border-width: .08rem; align-self: center; }
-#rail li.now { background: var(--hot); border-color: var(--hot); flex: 2; }
-#where { font-size: 1.6rem; line-height: 1; color: var(--soft); margin: .9rem 0 1.2rem; }
-#where:empty { margin: .5rem 0; }
-#side h1 { font-size: 2.75rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
-#hint { font-size: 1.6rem; line-height: 1.25; letter-spacing: -.02em; text-wrap: balance; color: var(--soft); margin-top: .5rem; }
-#hint:empty, #clock:empty { display: none; }
-#count { margin-top: 1.1rem; }
-#count.none { display: none; }
-#big { display: block; font-size: 9.4rem; line-height: .9; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.05em; margin-left: -.04em; transform-origin: left; }
-#big.long { font-size: 6.8rem; line-height: 1; }
-#big.pop { animation: pop .42s; }
-@keyframes pop { 30% { transform: scale(1.14); color: var(--hot); } }
-#unit, #about { display: block; font-size: 2rem; line-height: 1.1; color: var(--soft); }
-#about { margin-bottom: .5rem; }
-#unit { margin-top: .3rem; }
-#clock { font-size: 2.2rem; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: .5rem; }
-#clock.soon { color: var(--hot); }
-#gauge { width: 100%; flex: 1; min-height: 0; margin-top: .6rem; }
-body:not([data-scene=go]) #gauge { display: none; }
-#checks, #facts { margin-top: 1.6rem; }
-#checks:empty, #facts:empty { display: none; }
-#checks { display: grid; gap: 1.1rem; font-size: 1.8rem; }
-#checks li { display: flex; align-items: center; gap: 1rem; color: var(--soft); line-height: 1.1; min-height: 3.9rem; }
-#checks li::before { content: ""; width: 2.8rem; height: 2.8rem; flex: none; border-radius: 50%; border: .28rem solid var(--soft); }
-#checks li.ok { color: var(--ink); }
-#checks li.ok::before { border-color: var(--good); background: var(--good) url("tick.svg") center / 68% no-repeat; }
-#facts { font-size: 2.1rem; line-height: 1.25; color: var(--soft); }
-#facts li { padding: 1.1rem 0; border-top: .14rem solid var(--line); }
-#facts li.loud { color: var(--hot); font-weight: 700; }
+/* ---- the camera is off: a clock, or the camera's cover. Nothing to float over, so no windows */
+:is([data-scene=idle], .shut) #stage { background: var(--bg); }
+:is([data-scene=idle], .shut) :is(#dial, #next, #rail, #where) { display: none; }
+[data-scene=idle] #status { display: none; }
+:is([data-scene=idle], .shut) :is(.window, #how) { background: none; backdrop-filter: none; padding: 0; transition: none; }
+:is([data-scene=idle], .shut) #how { color: var(--soft); }
+:is([data-scene=idle], .shut) #what { left: 4rem; right: auto; top: 6.4rem; width: 32rem; }
+:is([data-scene=idle], .shut) #title { font-size: 5.6rem; font-weight: 300; letter-spacing: -.05em; white-space: normal; }
+:is([data-scene=idle], .shut) #caption { bottom: auto; top: 24.4rem; max-width: 30rem; font-size: 3rem; }
+[data-scene=idle] #legend { right: auto; left: 4rem; bottom: 3.6rem; }
+[data-scene=idle] #legend { flex-direction: row-reverse; align-items: center; gap: 1.2rem; }
+[data-scene=idle] #how { font-size: 1.9rem; order: 1; }
+[data-scene=idle] #hint { font-size: 2.1rem; line-height: 1.4; width: 27rem; margin-top: 2rem; text-wrap: balance; }
+[data-scene=idle] #caption { top: 31.4rem; white-space: nowrap; }
+.shut #status { justify-content: flex-start; margin-top: 2rem; }
 
-/* ---- the instruction, and what can be said or pressed */
-#caption { left: 4rem; top: 33rem; width: 72rem; font-size: 3.2rem; line-height: 1.16; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
-#caption.new { animation: rise .35s; }
-@keyframes rise { from { opacity: 0; transform: translateY(.8rem); } }
-#legend { left: 4rem; bottom: 1.8rem; display: flex; align-items: center; gap: 2.2rem; color: var(--soft); font-size: 1.7rem; line-height: 1; white-space: nowrap; }
-#how:empty { display: none; }
-#ways { display: flex; gap: 2.2rem; color: var(--ink); }
-#ways li { display: flex; align-items: center; gap: .8rem; }
-#ways li.voice { color: var(--soft); }
+/* ---- is someone with you? Two cards, each with the mark of the button that picks it */
+#who { display: none; right: 4rem; top: 4.6rem; width: 42rem; gap: 1.6rem; }
+[data-scene=who] #who { display: flex; }
+#who.new { animation: rise .5s; }
+#who li { flex: 1; padding: 1.8rem 1rem 1.8rem; border-radius: 2.2rem; background: #ffffff; transition: opacity .4s; }
+#who canvas { width: 100%; height: 18.6rem; display: block; }
+#who p { display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-top: 1.1rem; font-size: 1.75rem; line-height: 1; font-weight: 600; white-space: nowrap; }
+#who .cap { width: 4.2rem; height: 4.2rem; border: 0; background: var(--grey-900); color: #ffffff; }
+#who .cap.space { background: var(--cta); color: var(--cta-ink); }
+#who .cap svg { width: 55%; height: 55%; }
+#who.chosen[data-alone=true] .more, #who.chosen[data-alone=false] .space { opacity: .3; }
+[data-scene=who] :is(#lens, #status) { display: none; }
+[data-scene=who] #what { width: 28rem; }
+[data-scene=who] #title { font-size: 5rem; text-wrap: balance; }
+[data-scene=who] #legend { flex-direction: row; align-items: center; gap: 1.2rem; }
 
-/* ---- scenes with their own shape */
-:is([data-scene=learn], [data-scene=rest]) #side { width: 28rem; }
-:is([data-scene=learn], [data-scene=rest]) #stage { width: 46rem; }
-[data-scene=learn] #side h1 { font-size: 4rem; }
-[data-scene=learn] #facts { font-size: 2rem; margin-top: 1.4rem; }
-[data-scene=learn] #facts li { padding: .9rem 0; }
-:is([data-scene=learn], [data-scene=rest]) #demo { position: absolute; inset: 3.4rem 0 0; height: calc(100% - 3.4rem); }
-[data-scene=place] #facts { font-size: 1.8rem; }
-[data-scene=rest] #big { font-size: 16rem; }
-
-[data-scene=idle] #stage { background: none; width: 34rem; height: 34rem; right: 4rem; top: 5.5rem; overflow: visible; }
-[data-scene=idle] :is(#view, #coach) { display: none; }
-#hello { display: none; width: 100%; }
-[data-scene=idle] #hello { display: block; }
-#hello b { border-width: .35rem; }
-#hello b:nth-child(-n + 4) { animation: breathe 5s infinite ease-in-out; }
-#hello b:nth-child(2) { animation-delay: .25s; } #hello b:nth-child(3) { animation-delay: .5s; } #hello b:nth-child(4) { animation-delay: .75s; }
-@keyframes breathe { 50% { transform: scale(1.06); } }
-[data-scene=idle] #side { top: 6rem; width: 38rem; height: auto; }
-[data-scene=idle] #side h1 { font-size: 6.4rem; line-height: 1.08; letter-spacing: -.04em; }
-[data-scene=idle] #hint { font-size: 2.3rem; line-height: 1.4; margin-top: 1.8rem; max-width: 34rem; }
-[data-scene=idle] #caption { width: 38rem; top: 30rem; font-size: 3.7rem; }
-[data-scene=idle] #legend { bottom: 5rem; font-size: 2.4rem; gap: 1.1rem; }
-[data-scene=idle] :is(#camera, #rail, #where), [data-scene=uncover] #rail { display: none; }
-
-/* where the gauge matters more than the number: keep inside the circle, reach along the bar */
-[data-scene=go]:is([data-step=balance], [data-step=reach]) :is(#big, #unit) { display: inline; }
-[data-scene=go]:is([data-step=balance], [data-step=reach]) #big { font-size: 5.6rem; line-height: 1; margin-right: .1em; }
-
-/* the cover sliding off the lens, following what the camera really sees */
-#lens { position: absolute; inset: 0; display: none; place-items: center; background: var(--panel); }
-#lens .eye { font-size: 2.6rem; }
-#lens .rings b { border-width: .3rem; }
-.shut #lens { display: grid; }
-.shut #stage { width: 80rem; }
-.shut #side { display: none; }
-
-[data-scene=paused]:not(.shut) #stage { display: none; }
-[data-scene=paused] #side { width: 72rem; }
-[data-scene=paused] :is(#rail, #where) { width: 18.4rem; }
-[data-scene=paused] .cap.space { box-shadow: 0 0 0 .1em #6c2b00; }
-[data-scene=paused] #side h1 { font-size: 13rem; letter-spacing: -.05em; margin-top: 4rem; }
-
-#results { display: none; left: 4rem; right: 4rem; top: 2.2rem; height: 35rem; }
-[data-scene=results] #results { display: flex; flex-direction: column; }
-[data-scene=results] :is(#stage, #side, #camera) { display: none; }
-#results h1 { font-size: 3.3rem; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; margin-bottom: 1rem; }
-#rows { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; background: #ffffff; border: .1rem solid var(--line); border-radius: 1.3rem; padding: .3rem 1.8rem; }
-#rows:empty { display: none; }
-#rows li { flex: 1; max-height: 6.4rem; display: grid; grid-template-columns: 1.3rem 19rem 21.5rem 6.5rem minmax(0, 1fr); gap: 1.1rem; align-items: center; animation: rise .5s both; }
-#rows li + li { border-top: .1rem solid var(--line); }
-#rows i, #note i { width: 1.2rem; height: 1.2rem; border-radius: 50%; }
-#rows .discuss i, #note i { background: var(--hot); }
-#rows span { font-size: 1.8rem; }
-#rows b { font-size: 2.5rem; font-weight: 700; white-space: pre; line-height: 1.1; letter-spacing: -.02em; }
-#rows .skipped b { font-weight: 400; font-size: 1.8rem; color: var(--soft); }
-#rows svg { width: 100%; height: 2.6rem; overflow: visible; }
-#rows .line { fill: none; stroke: #2d727e; stroke-width: 2.4; stroke-linejoin: round; }
-#rows .dot { fill: #b05215; stroke: none; }
-#rows em { font-style: normal; font-size: 1.6rem; color: var(--soft); line-height: 1.15; }
-#note { display: flex; align-items: center; gap: .8rem; color: var(--soft); font-size: 1.65rem; line-height: 1.2; padding-top: 1rem; }
-[data-scene=results] #caption { top: 37.5rem; font-size: 1.9rem; }
-
-#gone { position: fixed; inset: 0; display: grid; place-items: center; background: #3f3734; color: #ffffff; font-size: 3.6rem; }
+/* ---- results */
+#results { display: none; inset: 0; background: var(--bg); }
+[data-scene=results] #results { display: block; }
+[data-scene=results] :is(#stage, #what, #dial, #next, #caption) { display: none; }
+#results header { position: absolute; left: 4rem; top: 4.2rem; width: 20rem; }
+#results h1 { font-size: 4.6rem; line-height: 1.1; font-weight: 300; letter-spacing: -.045em; }
+#day { white-space: pre-line; font-size: 1.9rem; color: var(--soft); margin-top: 1rem; }
+#note { position: absolute; left: 0; top: 22.4rem; width: 17.4rem; font-size: 1.6rem; line-height: 1.4; color: var(--soft); }
+[data-scene=results] #legend { right: auto; left: 4rem; bottom: 3.4rem; }
+#rows { position: absolute; left: 24rem; right: 4rem; top: 3.4rem; bottom: 3.4rem; display: flex; flex-direction: column; }
+#rows li { flex: 1; display: grid; grid-template-columns: 15.4rem 17rem 4rem minmax(0, 1fr); gap: .9rem; align-items: center; border-top: .1rem solid var(--line); animation: rise .5s both; }
+#rows li:last-child { border-bottom: .1rem solid var(--line); }
+#rows span { font-size: 1.6rem; }
+#rows b { font-size: 2.5rem; font-weight: 300; white-space: pre; line-height: 1.1; letter-spacing: -.03em; }
+#rows .skipped b { font-size: 1.8rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+#rows svg { width: 100%; height: 2.4rem; overflow: visible; }
+#rows .line { fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linejoin: round; }
+#rows .dot { fill: var(--ink); }
+#rows em { text-wrap: balance; font-style: normal; font-size: 1.6rem; color: var(--soft); line-height: 1.2; }
+#rows .discuss :is(b, em) { color: var(--ink); font-weight: 600; }
+#gone { position: fixed; inset: 0; display: grid; place-items: center; background: #3f3734; color: #ffffff; font-size: 3rem; }

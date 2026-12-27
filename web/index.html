@@ -14,35 +14,33 @@
 <div id="tv-safe">
   <section id="stage">
     <canvas id="view"></canvas>
-    <div id="coach"><canvas id="demo"></canvas><span>Like this</span></div>
-    <div id="lens" aria-hidden="true"><div class="eye"><span class="rings teal"><b></b><b></b><b></b><b></b><b></b></span><i class="led"></i><i class="cover"></i></div></div>
-    <div id="hello" class="rings" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div>
-    <span id="tag"></span>
-    <b id="flash" aria-hidden="true"></b>
+    <div id="lens" aria-hidden="true"><div class="eye"><i class="glass"></i><i class="led"></i><i class="cover"></i></div></div>
   </section>
-  <div id="bar" class="none"><i></i></div>
-  <p id="camera"><i></i><span>Camera covered</span></p>
+
+  <div id="dial" class="window"><canvas id="ring"></canvas><div id="count"><small id="about" hidden>about</small><b id="big"></b><span id="unit"></span></div><p id="clock"></p></div>
+  <div id="next" class="window"><canvas id="coming"></canvas></div>
+  <section id="what" class="window">
+    <h1 id="title"></h1>
+    <ol id="rail" aria-label="Exercises today"></ol>
+    <p id="hint"></p>
+    <ul id="facts"></ul>
+    <div id="status"><span id="where"></span><p id="camera"><i></i><span>Camera covered</span></p></div>
+  </section>
+  <p id="caption" class="window" role="status"></p>
+  <div id="legend"><span id="helper"></span><span id="how"></span><ul id="ways"></ul></div>
   <p id="heard" role="status"></p>
 
-  <section id="side">
-    <ol id="rail" aria-label="Exercises today"></ol>
-    <p id="where"></p>
-    <h1 id="title"></h1>
-    <p id="hint"></p>
-    <div id="count"><small id="about" hidden>about</small><b id="big"></b><span id="unit"></span></div>
-    <p id="clock"></p>
-    <canvas id="gauge"></canvas>
-    <ul id="checks"></ul>
-    <ul id="facts"></ul>
-  </section>
-  <section id="results"><h1>Your results today</h1><ul id="rows"></ul><p id="note"></p></section>
+  <ul id="who">
+    <li class="space"><canvas id="me"></canvas><p><i class="cap space"></i>Just me</p></li>
+    <li class="more"><canvas id="us"></canvas><p><i class="cap more"></i>Someone’s with me</p></li>
+  </ul>
 
-  <p id="caption" role="status"></p>
-  <div id="legend"><span id="how"></span><ul id="ways"></ul></div>
+  <section id="results"><header><h1>Your results</h1><p id="day"></p><p id="note"></p></header><ul id="rows"></ul></section>
 </div>
 <div id="gone" hidden><p>Renou has stopped.</p></div>
 <script src="link.js"></script>
 <script src="figure.js"></script>
+<script src="dial.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

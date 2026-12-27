@@ -1,6 +1,7 @@
 """Arm raise: how high each arm goes, out to the side and up. Gentle, and done sitting or
 standing, so it doubles as a rest between the chair tests. No clinical cut-off."""
 import config as C
+import lines as L
 import pose as P
 from .base import Exercise
 
@@ -8,9 +9,8 @@ from .base import Exercise
 class ArmRaise(Exercise):
     name, title = "arm_raise", "Arm raise"
     steady_helps = True
-    intro = ("Arm raise. Stay where you are, facing me. When I say go, lift both arms out to the sides and up, "
-             "as high as is comfortable. Hold for a moment, then lower them.")
-    not_ready = "Please face me, with your arms by your sides"
+    intro = L.ARMS
+    not_ready = L.ARMS_READY
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -33,7 +33,7 @@ class ArmRaise(Exercise):
             self.peaks[side].update(frame.t, angle)
         best = {side: p.best for side, p in self.peaks.items()}
         raised = [a for a in best.values() if a is not None and a >= C.ARM_UP]
-        self.hud.caption = "Arms out to the sides and up, then lower them"
+        self.hud.caption = L.ARMS_NOW
         self.hud.big = f"{max(now.values()):.0f}°" if now else ""
         self.hud.live = {side: round(a, 1) for side, a in now.items()}
         self.hud.live["best"] = best
@@ -43,4 +43,4 @@ class ArmRaise(Exercise):
             gap = None if None in (left, right) else abs(left - right)
             self.hud.big = ""
             self.finish({"left": left, "right": right, "difference": gap},
-                        "Lovely. Arms down and relax." if raised else "That's all right. Let's move on.")
+                        L.ARMS_DONE if raised else L.MOVE_ON)

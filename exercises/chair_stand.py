@@ -1,6 +1,7 @@
 """30-second chair stand. One stand = hips pass 70% of the way up; they must drop
 below 30% before the next one counts."""
 import config as C
+import lines as L
 import pose as P
 from .base import Exercise, plural
 
@@ -30,7 +31,7 @@ class StandCounter:
 class ChairExercise(Exercise):
     uses = "chair"
     steady_helps = True
-    not_ready = "Please sit down so we can start"
+    not_ready = L.CHAIR_SIT
 
     def legs(self, kp):
         return P.feet_seen(kp)
@@ -40,10 +41,8 @@ class ChairExercise(Exercise):
 
 
 class ChairStand(ChairExercise):
-    name, title = "chair_stand", "Chair stand"
-    intro = ("Chair stands. Cross your arms over your chest and keep your feet flat. "
-             "When I say go, stand up fully, then sit back down, as many times as you can in 30 seconds. "
-             "Stop any time you need to.")
+    name, title = "chair_stand", "Stand and sit"
+    intro = L.CHAIR
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -65,7 +64,7 @@ class ChairStand(ChairExercise):
             if self.view == "side" and self.evidence.full_body:
                 result["straight_knee_stands"] = min(self.straight, c.count)
             self.hud.big = str(c.count)
-            self.finish(result, f"Time. You did {plural(c.count, 'stand')}. Have a rest.")
+            self.finish(result, L.chair_done(c.count))
             return
         was_up = not c.armed
         c.update(self.cal.rise(frame.kp))
@@ -74,9 +73,15 @@ class ChairStand(ChairExercise):
         elif was_up:
             self.straight += self.knee_peak >= C.STRAIGHT_KNEE
             self.knee_peak = 0.0
+        if c.count == 0 and left < C.CHAIR_S - 8:
+            self.cheer(L.CHAIR_WAITING)
+        elif c.count == 5:
+            self.cheer(L.CHAIR_CHEER)
+        if left <= 10.5:
+            self.cheer(L.CHAIR_LAST)
         self.hud.live = {"rise": round(c.rise, 3), "goal": C.STAND_UP_AT, "reached": not c.armed}
         self.hud.clock = f"{int(left) + 1} s left"
         self.hud.big = str(c.count)
-        self.hud.caption = "Stand up fully, then sit back down"
+        self.hud.caption = L.CHAIR_NOW
         self.hud.hint = plural(int(left) + 1, "second") + " left"
         self.hud.progress = 1 - left / C.CHAIR_S

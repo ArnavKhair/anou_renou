@@ -7,5 +7,6 @@ sounddevice
 openwakeword==0.6.0
 onnxruntime
 vosk
+kokoro-onnx==0.7.0
 pytest
 # Optional chair check:  pip install ultralytics

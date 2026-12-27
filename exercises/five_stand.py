@@ -1,14 +1,13 @@
 """Five times sit-to-stand: "Go" to the top of the fifth stand. Needs only a chair, so it
 stands in for Up and Go where there's no room to walk 3 m."""
 import config as C
-from .base import plural
+import lines as L
 from .chair_stand import ChairExercise, StandCounter
 
 
 class FiveStand(ChairExercise):
-    name, title = "five_stand", "Five stands"
-    intro = ("Five stands. Cross your arms over your chest again. When I say go, stand up and sit down "
-             "five times, as quickly as feels safe.")
+    name, title = "five_stand", "Five quick stands"
+    intro = L.FIVE
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -24,9 +23,11 @@ class FiveStand(ChairExercise):
         self.hud.live = {"rise": round(self.counter.rise, 3), "goal": C.STAND_UP_AT, "reached": not self.counter.armed}
         self.hud.clock = f"{elapsed:.0f} s"
         self.hud.big = str(n)
-        self.hud.caption = "Stand up fully, then sit back down"
+        self.hud.caption = L.CHAIR_NOW
         self.hud.hint = f"{elapsed:.0f} seconds"
         self.hud.progress = min(n / 5, 1.0)
+        if n == 4 and not self.counter.armed:
+            self.cheer(L.FIVE_LAST)
         if n >= 5:
             if self.fifth_at is None:
                 self.fifth_at = elapsed
@@ -35,7 +36,7 @@ class FiveStand(ChairExercise):
             if at_top or elapsed - self.fifth_at > 1.0:
                 seconds = round(elapsed if at_top else self.fifth_at, 1)
                 self.finish({"seconds": seconds, "count": 5, "discuss": seconds > C.FIVE_FLAG_S},
-                            f"That's five, in {seconds:.1f} seconds. Well done. Have a rest.")
+                            L.five_done(seconds))
         elif elapsed > C.FIVE_MAX_S:
             self.finish({"seconds": None, "count": n, "discuss": False},
-                        f"Let's leave it there. You did {plural(n, 'stand')}. Have a rest.")
+                        L.FIVE_STOPPED)

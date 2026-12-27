@@ -94,7 +94,7 @@ class SimPerson:
             return session.step_age(self.t) < 1.5           # takes a moment to reach the camera
         if step.name == "cover":
             return session.step_age(self.t) > 2.0
-        return step.name == "idle"
+        return step.name in ("idle", "who")
 
     # ---- what the body does
     def _towards(self, target, speed=1.2):

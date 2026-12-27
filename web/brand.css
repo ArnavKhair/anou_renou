@@ -1,38 +1,24 @@
-/* The team's brand, shared by every Renou page. Colours and type come from the Figma file
-   "User Testing File" (read 27 Dec 2026) and match the team's Anou library.
-   --deep-teal is the one addition: their Dark Blue, darkened, because orange on Dark Blue is only 2.2:1.
-   tests/test_brand.py checks the contrast of every pairing below. */
+/* The team's colours, shared by every Renou page, from their Figma file. Nothing outside this list is used
+   anywhere, and there are no gradients (tests/test_brand.py checks both).
+   Warm grays do almost everything. Orange 70 means "you can do this": the main button, on the TV and on Renou.
+   Teal is rare: it says Renou is listening or watching, or that an exercise is done. */
 :root {
-  --dark-brown: #6c2b00; --brown: #b05215; --orange: #f4863f; --light-orange: #ffaf7a; --peach: #ffd1b3; --cream: #fff3ec;
-  --dark-blue: #2d727e; --blue: #4ba2b1; --light-blue: #70d3e4; --lightest-blue: #b3eef8;
-  --grey-900: #3f3734; --grey-800: #564c47; --body-grey: #6c625b; --grey-600: #837871; --grey-500: #998e87;
-  --grey-400: #b0a59e; --grey-300: #c7bdb6; --grey: #ddd5cf; --grey-100: #f4ede8; --white: #f6f5f5;
-  --deep-teal: #1b4c55;
+  --grey-900: #3f3734; --grey-800: #564c47; --grey-700: #6c625b; --grey-600: #837871; --grey-500: #998e87;
+  --grey-400: #b0a59e; --grey-300: #c7bdb6; --grey-200: #ddd5cf; --grey-100: #f4ede8; --grey-50: #f6f5f5;
+  --cta: #b05215; --cta-ink: #ffffff;                 /* orange 70 ("Brown" in the file) */
+  --dark-blue: #2d727e; --light-blue: #70d3e4;
   /* Ships with macOS. On the Pi, install Zen Kaku Gothic New or Noto Sans JP */
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Zen Kaku Gothic New", "Noto Sans JP", system-ui, sans-serif;
 }
 
-/* The background says what's happening from across the room.
-   Put data-scene on <html> or on <body>, whichever suits the page. */
+/* The windows' colour says what's happening, from across the room.
+   glass: a window over the camera, the same as bg but a tenth see-through. ink and soft: words. line: tracks and
+   rules. panel: behind the coach. sign: teal. */
 /* listen: idle, uncover, setup, learn, place, results, cover */
-body[data-scene], :root { --bg: #f6f5f5; --ink: #6c2b00; --soft: #564c47; --line: #ddd5cf; --panel: #ffffff; --hot: #b05215; --good: #2d727e; --button: #b05215; --button-ink: #ffffff; }
+body[data-scene], :root { --bg: #f6f5f5; --glass: #f6f5f5e6; --ink: #3f3734; --soft: #564c47; --line: #c7bdb6; --panel: #ddd5cf; --sign: #2d727e; }
 /* go */
-:is(body, :root):is([data-scene=ready], [data-scene=go], [data-scene=done]) { --bg: #1b4c55; --ink: #ffffff; --soft: #b3eef8; --line: #2d727e; --panel: #143b43; --hot: #ffaf7a; --good: #70d3e4; --button: #ffaf7a; --button-ink: #6c2b00; }
+:is(body, :root):is([data-scene=ready], [data-scene=go], [data-scene=done]) { --bg: #3f3734; --glass: #3f3734e6; --ink: #ffffff; --soft: #ddd5cf; --line: #837871; --panel: #564c47; --sign: #70d3e4; }
 /* rest */
-:is(body, :root)[data-scene=rest] { --bg: #b3eef8; --ink: #6c2b00; --soft: #564c47; --line: #70d3e4; --panel: #e4f9fd; --hot: #b05215; --good: #2d727e; --button: #b05215; --button-ink: #ffffff; }
+:is(body, :root)[data-scene=rest] { --bg: #ddd5cf; --glass: #ddd5cfe6; --ink: #3f3734; --soft: #564c47; --line: #b0a59e; --panel: #f4ede8; --sign: #2d727e; }
 /* paused */
-:is(body, :root)[data-scene=paused] { --bg: #ffaf7a; --ink: #6c2b00; --soft: #6c2b00; --line: #f4863f; --panel: #ffd1b3; --hot: #6c2b00; --good: #6c2b00; --button: #6c2b00; --button-ink: #ffffff; }
-
-/* The app's mark for the device: orange waiting, teal once Renou is on.
-   <span class="rings"><b></b><b></b><b></b><b></b><b></b></span>, plus "teal" */
-.rings { position: relative; display: block; aspect-ratio: 1; }
-.rings b { box-sizing: border-box; position: absolute; inset: 0; margin: auto; border-radius: 50%; border: max(.12rem, 1.5px) solid; }
-.rings b:nth-child(1) { width: 32%; height: 32%; border-color: #6c2b00; }
-.rings b:nth-child(2) { width: 53%; height: 53%; border-color: #b05215; }
-.rings b:nth-child(3) { width: 76%; height: 76%; border-color: #f4863f; }
-.rings b:nth-child(4) { width: 100%; height: 100%; border-color: #ffaf7a; }
-.rings b:nth-child(5) { width: 9.5%; height: 9.5%; background: #b05215; border-color: #b05215; }
-.rings.teal b:nth-child(1) { border-color: #2d727e; }
-.rings.teal b:nth-child(2) { border-color: #4ba2b1; }
-.rings.teal b:nth-child(3) { border-color: #70d3e4; }
-.rings.teal b:nth-child(4) { border-color: #b3eef8; }
+:is(body, :root)[data-scene=paused] { --bg: #564c47; --glass: #564c47e6; --ink: #ffffff; --soft: #f4ede8; --line: #998e87; --panel: #6c625b; --sign: #70d3e4; }

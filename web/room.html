@@ -10,29 +10,23 @@
 <link rel="stylesheet" href="room.css">
 </head>
 <body data-scene="idle">
-<!-- The prototype: a living room. Everything the product shows is inside #tv; everything it can be
+<!-- The prototype: a TV on a sideboard. Everything the product shows is inside #tv; everything it can be
      pressed with is on #renou. With a real TV connected, only #renou and the notes are shown. -->
 <div id="room">
-  <div id="wall"></div>
-  <div id="set"><div id="frame"><iframe id="tv" title="The TV" allow="fullscreen; autoplay"></iframe></div><i class="leg"></i><i class="leg"></i></div>
   <div id="table"></div>
+  <div id="set"><iframe id="tv" title="The TV" allow="fullscreen; autoplay"></iframe><i class="neck"></i><i class="foot"></i></div>
 
   <section id="renou" aria-label="Renou">
-    <div class="head">
-      <i class="grille"></i>
-      <div class="eye" aria-hidden="true"><span class="rings teal"><b></b><b></b><b></b><b></b><b></b></span><i class="led"></i><i class="cover"></i></div>
-      <p id="mic"><i></i><span>Mic off</span></p>
-    </div>
-    <div class="deck">
-      <div class="key end"><button data-key="end" aria-label="Finish"></button><span>Finish</span></div>
-      <div class="key space"><div class="halo rings" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div><button data-key="space" aria-label="Start or pause"></button></div>
-      <div class="key skip"><button data-key="skip" aria-label="Skip"></button><span>Skip</span></div>
-      <div class="key more"><button data-key="more" aria-label="More rest"></button><span>More rest</span></div>
-    </div>
+    <div class="eye" aria-hidden="true"><i class="glass"></i><i class="led"></i><i class="cover"></i></div>
+    <p id="mic"><i></i><span>Mic off</span></p>
+    <div class="key end"><button data-key="end" aria-label="Finish"></button><span>Finish</span></div>
+    <div class="key space"><i class="light" aria-hidden="true"></i><button data-key="space" aria-label="Start or pause"></button></div>
+    <div class="key skip"><button data-key="skip" aria-label="Skip"></button><span>Skip</span></div>
+    <div class="key more"><button data-key="more" aria-label="More"></button><span>More</span></div>
   </section>
 
   <aside id="say"><h2>Or say</h2><ul></ul><p></p></aside>
-  <aside id="notes"><h2>Prototype keys</h2><dl><dt>Space</dt><dd>big button</dd><dt>S</dt><dd>Skip</dd><dt>M</dt><dd>More rest</dd><dt>Esc</dt><dd>Finish</dd><dt>B</dt><dd>foot moved</dd><dt class="f">F</dt><dd class="f">TV full screen</dd><dt>Q</dt><dd>quit</dd></dl></aside>
+  <aside id="notes"><h2>Prototype keys</h2><dl><dt>Space</dt><dd>big button</dd><dt>S</dt><dd>Skip</dd><dt>M</dt><dd>More</dd><dt>Esc</dt><dd>Finish</dd><dt>B</dt><dd>foot moved</dd><dt class="f">F</dt><dd class="f">TV full screen</dd><dt>Q</dt><dd>quit</dd></dl></aside>
   <p id="gone" hidden>Renou has stopped. You can close this window.</p>
 </div>
 <script src="link.js"></script>

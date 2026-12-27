@@ -6,6 +6,7 @@ turn is reported as not timed rather than guessed."""
 import math
 
 import config as C
+import lines as L
 from .base import Exercise
 
 # The clock can only see the turn between the two TURN_EDGE angles; scale up to the full circle
@@ -14,10 +15,8 @@ FULL_CIRCLE = 360 / (360 - 2 * math.degrees(math.acos(C.TURN_EDGE)))
 
 class TurnOnTheSpot(Exercise):
     name, title = "turn", "Turn on the spot"
-    intro = ("Turning. Stand facing me with your helper right beside you. You'll turn in a full circle "
-             "on the spot, at a comfortable pace, until you face me again. Please skip this one if turning makes "
-             "you dizzy.")
-    not_ready = "Please stand and face me"
+    intro = L.TURN
+    not_ready = L.STAND_FACING
     go = None
     SIDES = ("right", "left")
 
@@ -45,13 +44,13 @@ class TurnOnTheSpot(Exercise):
         side = self.SIDES[len(self.times)]
         self.hud.live["side"] = side
         if self.sub == "tell":
-            self.say(f"Turn to your {side}, all the way round. Ready?")
-            self.hud.caption, self.hud.big = f"Turn to your {side}, all the way round", ""
-            self.hud.hint = "Helper: stay close"
+            self.say(L.TURN_SIDE[side])
+            self.hud.caption, self.hud.big = L.TURN_NOW[side], ""
+            self.hud.hint = "No hurry" if self.cal.alone else "Helper: stay close"
             self.sub = "wait"
         elif self.sub == "wait":
             if not speaking and self.in_position(frame.kp):
-                self.say("Go!")
+                self.say(L.GO)
                 self.sub, self.go_t = "turning", t
         elif self.sub == "lost":
             if t - self.lost_at > C.TURN_PAUSE_S and self.facing_me(frame.kp):
@@ -92,9 +91,8 @@ class TurnOnTheSpot(Exercise):
         self.times[self.SIDES[len(self.times)]] = seconds
         self.hud.big = "" if seconds is None else f"{seconds:.1f}"
         if len(self.times) < 2:
-            self.say("Good. Take a moment." if seconds is not None else "I couldn't time that one, and that's fine.")
+            self.say(L.TURN_REST if seconds is not None else L.TURN_MISSED)
             self._new_turn()
             return
         timed = any(v is not None for v in self.times.values())
-        self.finish(dict(self.times), "Well done. That's the turning finished." if timed
-                    else "Well done. I couldn't time those, so we'll leave them out.")
+        self.finish(dict(self.times), L.TURN_DONE if timed else L.TURN_UNTIMED)

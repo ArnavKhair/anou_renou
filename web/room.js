@@ -15,10 +15,9 @@ listen("words", s => {
   $("gone").hidden = !!s;
   if (!s) return;
   root.dataset.scene = s.scene;
-  // A light round each button shows it does something right now. The big one is Renou's face: orange waiting, teal once it's on
+  // A light round each button shows it does something right now. The big one glows gently while Renou waits
   const now = Object.fromEntries([s.button, ...s.small].filter(Boolean).map(([label, key]) => [key, label]));
   for (const key in caps) caps[key].parentElement.classList.toggle("lit", key in now);
-  document.querySelector(".halo").classList.toggle("teal", !["idle", "paused"].includes(s.scene));
   document.querySelector("#renou .eye").classList.toggle("open", !s.covered);
 
   const idle = s.scene === "idle", hearing = idle ? !!s.wake : s.commanding && Object.keys(now).length > 0;

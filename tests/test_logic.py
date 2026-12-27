@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import config as C  # noqa: E402
+import lines as L  # noqa: E402
 import results as R  # noqa: E402
 from app import Recorder, Session, replay, run_sim  # noqa: E402
 from sim import SimPerson  # noqa: E402
@@ -23,7 +24,7 @@ def test_full_session_large_space():
     assert out["balance"]["passed"] == 4
     assert out["step_test"]["steps"] == person.truth["step_test"]
     said = " ".join(text for _, text in voice.said)
-    assert said.index("uncover the camera") < said.index("Please sit") < said.index("cover the camera. Thank")
+    assert said.index(L.UNCOVER) < said.index(L.SIT["side"]) < said.index(L.COVER) < said.index(L.COVERED)
     assert session.step.name == "idle"
 
 
@@ -76,22 +77,22 @@ def test_dual_task():
 def test_cover_pauses_and_restarts():
     person = SimPerson(cover_at=("chair_stand", 10.0, 4.0))
     _, voice, out = run_sim(person, ["chair_stand"])
-    assert sum(text.startswith("Chair stands.") for _, text in voice.said) == 2
+    assert sum(text == L.CHAIR for _, text in voice.said) == 2
     assert out["chair_stand"]["count"] == person.truth["chair_stand"]      # a full, fresh 30 s
 
 
 @pytest.mark.parametrize("space", ["small", "large"])
 def test_record_replay_match(tmp_path, space):
     path = tmp_path / "run.jsonl"
-    rec = Recorder(path, space, 165)
+    rec = Recorder(path, space, 165, helper=True)
     _, _, out = run_sim(SimPerson(legs_visible=False), recorder=rec, space=space, height_cm=165)
     rec.close()
     assert replay(path) == [out]
 
 
 def test_keys_pause_skip_and_end():
-    """Space pauses, s skips, Esc goes to results; skipping calibration skips its exercises."""
-    person, session = SimPerson(), Session(space="large")
+    """Space pauses, s skips an exercise but not the set-up, Esc goes to results."""
+    person, session = SimPerson(), Session(space="large", helper=True)
 
     def go(until, key=None):
         session.update(person.read(session), False, [key] if key else [])
@@ -104,7 +105,11 @@ def test_keys_pause_skip_and_end():
     go(lambda: session.step.name == "sit", "space")
     go(lambda: session.paused == "key", "space")
     go(lambda: session.paused is None, "space")
-    go(lambda: session.step.name == "face", "skip")       # no seat height: sit -> stand -> both chair exercises
+    go(lambda: True, "skip")
+    assert session.step.name == "sit"                     # everything after needs the set-up
+    go(lambda: session.step.name == "chair_stand")
+    go(lambda: session.step.name == "tug", "skip")
+    go(lambda: session.step.name == "face", "skip")
     assert session.results == {"chair_stand": None, "tug": None}
     go(lambda: session.step.name == "balance")
     go(lambda: session.step.name == "results", "end")
@@ -178,7 +183,7 @@ def test_reach():
 
 def test_reach_step_is_redone():
     _, voice, out = run_sim(SimPerson(step_on_first_reach=True, legs_visible=False), ["reach"])
-    assert sum("may have been a step" in text for _, text in voice.said) == 1
+    assert sum(text == L.REACH_STEPPED for _, text in voice.said) == 1
     assert len(out["reach"]["tries"]) == 3 and None not in out["reach"]["tries"]
 
 
@@ -190,7 +195,7 @@ def test_balance_without_feet():
 
 def test_helper_key_ends_the_hold():
     person, session, done = SimPerson(legs_visible=False), None, []
-    session = Session(["balance"], on_results=done.append)
+    session = Session(["balance"], on_results=done.append, helper=True)
     keys = ["space"]
     while not done:
         frame = person.read(session)
@@ -238,7 +243,7 @@ def test_dual_task_without_knees():
 def test_standing_at_the_sit_prompt_recovers():
     person = SimPerson(stands_when_asked_to_sit=True, legs_visible=False)
     _, voice, out = run_sim(person, ["chair_stand"])
-    assert sum("Please sit in the chair" in text for _, text in voice.said) == 2
+    assert sum(text == L.SIT["front"] for _, text in voice.said) == 2
     assert out["chair_stand"]["count"] == person.truth["chair_stand"]
 
 
@@ -252,3 +257,34 @@ def test_only_like_is_compared_with_like(tmp_path):
     assert R.rows(by_knee, last)[0][2] == "10 steps more than last time"
     R.save("P01", by_sway, tmp_path)
     assert R.rows(by_sway, R.last_results("P01", tmp_path))[0][2] == "same as last time"
+
+
+def test_alone_leaves_out_one_leg_and_the_helper():
+    said = []
+    for space in ("small", "large"):
+        _, voice, out = run_sim(SimPerson(legs_visible=False), space=space, helper=False)
+        assert out["balance"]["holds"] == [10.0] * 3 and not out["balance"]["discuss"]
+        assert ("Balance", "3 of 3") in [tuple(r[:2]) for r in R.rows({"balance": out["balance"]})]
+        said += [text for _, text in voice.said]
+    assert L.STANCES[3] not in " ".join(said)
+    assert not any("helper" in text.lower() for text in said)
+    assert any("chair, so you can hold on" in text for text in said)
+
+
+def test_three_stances_are_not_compared_with_four():
+    last = {"balance": {"full_body": {"passed": 4}}}
+    r = {"method": "full_body", "confidence": "medium", "why": "", "passed": 3, "discuss": False}
+    assert R.rows({"balance": {**r, "stances": 3}}, last)[0][2] == ""
+    assert R.rows({"balance": {**r, "stances": 4}}, last)[0][2] != ""
+
+
+def test_everything_said_was_recorded_ahead_unless_it_has_a_number():
+    said = set()
+    for kw in (dict(space="small"), dict(space="large"), dict(space="small", helper=False),
+               dict(names=["dual_task", "chair_stand"])):
+        for person in (SimPerson(), SimPerson(balance_break=(1, 4), step_on_first_reach=True, back_mistaken=True,
+                                              stands_when_asked_to_sit=True, reach=0.2, legs_visible=False)):
+            said |= {part for _, text in run_sim(person, **kw)[1].said for part in L.split(text)}
+    late = {part for part in said if not any(c.isdigit() for c in part)} - set(L.fixed())
+    assert not late
+    assert max(map(len, said | set(L.fixed()))) < 100

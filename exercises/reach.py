@@ -3,6 +3,7 @@ Three tries, and the result is the mean of the last two."""
 import numpy as np
 
 import config as C
+import lines as L
 import pose as P
 from .base import Exercise
 
@@ -11,10 +12,8 @@ ARMS = ((P.L_SHOULDER, P.L_WRIST), (P.R_SHOULDER, P.R_WRIST))
 
 class FunctionalReach(Exercise):
     name, title, view = "reach", "Reach forward", "side"
-    intro = ("Reaching. Please turn side on to me, standing up, with your helper beside you. Lift one arm straight "
-             "out in front, level with your shoulder. When I say reach, lean forward and reach as far as you can "
-             "without moving your feet, then come back up.")
-    not_ready = "Please turn side on to me"
+    intro = L.REACH
+    not_ready = L.REACH_SIDE_ON
     go = None
 
     def __init__(self, cal):
@@ -22,11 +21,11 @@ class FunctionalReach(Exercise):
         self.tries = []
         self.redos = 0
         self.hud.unit = "cm" if cal.height_cm else "torsos"
-        self._new_try("Now")
+        self._new_try(L.REACH_ARM)
 
-    def _new_try(self, lead=None):
+    def _new_try(self, ask=L.REACH_AGAIN):
         self.sub = "tell"              # tell -> arm -> reach
-        self.lead = lead or "Good. Again,"
+        self.ask = ask
         self.still = P.Still(C.READY_HOLD_S)
         self.peak = P.HeldPeak(C.REACH_HOLD_S)
         self.stepped = False
@@ -60,8 +59,8 @@ class FunctionalReach(Exercise):
         t, kp = frame.t, frame.kp
         self.hud.live = {"sub": self.sub, "tries": self.tries}
         if self.sub == "tell":
-            self.say(f"{self.lead} hold your arm out in front.")
-            self.hud.caption = "Arm straight out in front, level with your shoulder"
+            self.say(self.ask)
+            self.hud.caption = L.REACH_ARM_NOW
             self.hud.hint = f"Try {len(self.tries) + 1} of {C.REACH_TRIES}"
             self.hud.big = ""
             self.sub, self.asked = "arm", t
@@ -74,7 +73,7 @@ class FunctionalReach(Exercise):
                     if self.waits > 2:
                         self._finish()
                         return
-                    self.say("Please stand side on to me, with one arm straight out in front.")
+                    self.say(L.REACH_HELP)
                     self.asked = t
                 return
             if self.still.update(t, kp[arm[1], :2], C.CAL_STILL_TOL * P.torso_length(kp)):
@@ -86,8 +85,8 @@ class FunctionalReach(Exercise):
                 foot = P.ankle(kp)
                 self.foot_x = None if foot is None else foot[0]
                 self.sub, self.asked = "reach", t
-                self.say("Reach.")
-                self.hud.caption = "Reach forward, keep your feet still, then come back"
+                self.say(L.REACH_CUE)
+                self.hud.caption = L.REACH_NOW
         else:
             self._reach(t, kp)
 
@@ -109,7 +108,7 @@ class FunctionalReach(Exercise):
             return
         if self.stepped and self.redos < C.REACH_MAX_REDOS:
             self.redos += 1
-            self._new_try("That may have been a step, so let's do that one again. Keep your feet still, and")
+            self._new_try(L.REACH_STEPPED)
             return
         self.tries.append(None if self.stepped or best < C.REACH_MIN else best)
         if len(self.tries) < C.REACH_TRIES:
@@ -131,4 +130,4 @@ class FunctionalReach(Exercise):
         self.finish({"torsos": None if mean is None else round(mean, 2), "cm": cm,
                      "tries": [None if x is None else round(x, 2) for x in self.tries],
                      "discuss": cm is not None and cm <= C.REACH_FLAG_CM},
-                    "Well done. You can relax your arm." if good else "Let's leave that one there. You can relax.")
+                    L.REACH_DONE if good else L.REACH_STOPPED)

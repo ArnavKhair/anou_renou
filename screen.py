@@ -1,9 +1,8 @@
 """Turns the session into one plain dictionary per frame: everything the screen needs and
 nothing about how it's drawn. The pages in `web/` draw it: `index.html` is the TV, `room.html` is Renou."""
-import re
-
 import config as C
 import exercises
+import lines as L
 
 SETUP = ("sit", "stand", "face")
 
@@ -23,9 +22,9 @@ def scene(session, speaking):
 
 
 def sentence(text, age):
-    """The sentence being said `age` seconds into a line, so captions keep up with the voice."""
-    parts = re.split(r"(?<=[.!?])\s+", text.strip())
-    said = max(age - 0.4, 0.0) * 15 * C.SAY_RATE / 165        # characters; `say` needs a moment to start
+    """The sentence being said `age` seconds into a line, for a voice that can't say so itself."""
+    parts = L.split(text)
+    said = age * 15                # characters
     for part in parts:
         said -= len(part) + 1
         if said < 0:
@@ -47,19 +46,19 @@ def rail(session):
     return out
 
 
-def caption(session, name, line, age):
+def caption(session, name, saying):
     """The one instruction on screen."""
     step = session.step
     if name == "done":
         return step.hud.caption
-    if name in ("learn", "uncover", "cover", "results") and line:
-        return sentence(line, age)
+    if name in ("who", "learn", "uncover", "cover", "results") and saying:
+        return saying
     if name == "learn":                        # the instant before the voice starts
         return sentence(step.hud.caption, 0)
     if name == "results":
         return ""
     if name == "place":                        # the talking is over: either fix something or hold on
-        return step.hud.hint or "That's it. Stay like that."
+        return step.hud.hint or L.STAY
     if name == "ready":
         return "Ready?"
     if name == "go" and step.hud.caption == step.intro:      # the first instant, before the exercise has its say
@@ -74,6 +73,9 @@ def buttons(session, name):
     small = []
     if name == "idle":
         return ["Start", "space"], small
+    if name == "who":
+        return (["Just me", "space"], [["Someone's with me", "more"], ["Finish", "end"]]) \
+            if session.step.phase == "running" else (None, small)
     if name == "uncover":
         return None, [["Finish", "end"]]
     if name in ("cover", "done"):
@@ -82,9 +84,9 @@ def buttons(session, name):
         return ["Done", "space"], small
     if name == "rest":
         return ["Start now", "space"], [["More rest", "more"], ["Finish", "end"]]
-    if name == "go" and session.step.name == "balance" and session.step.sub == "hold":
+    if name == "go" and session.step.name == "balance" and session.step.sub == "hold" and not session.cal.alone:
         small.append(["Foot moved", "foot"])
-    small += [["Skip", "skip"], ["Finish", "end"]]
+    small += [["Skip", "skip"]] * session.can_skip + [["Finish", "end"]]
     return ["Carry on" if name == "paused" else "Pause", "space"], small
 
 
@@ -103,16 +105,16 @@ def state(frame, session, voice, sim=False, listening=False, commanding=False, l
     """`listening`: the wake word works. `commanding`: spoken commands work.
     `last`: (how many so far, key, words) for the last button or command, so the screens can react."""
     speaking = voice.speaking
-    line, age = voice.line
+    saying = getattr(voice, "sentence", None) or sentence(*voice.line)
     name, step, hud = scene(session, speaking), session.step, session.step.hud
     big, small = buttons(session, name)
-    hint = hud.hint.split(".   ")[0]           # what the helper can do is in the list of commands
+    hint = hud.hint
     showing = session.in_exercise and not frame.covered
     out = {
         "scene": name, "step": step.name, "title": step.title,
         "t": frame.t, "sim": sim, "listening": listening, "speaking": speaking,
         "covered": bool(frame.covered), "why_paused": session.paused,
-        "caption": caption(session, name, line, age),
+        "caption": caption(session, name, saying), "alone": session.cal.alone,
         "hint": "" if name == "place" or hud.clock else hint,
         "big": hud.big, "unit": hud.unit, "about": hud.about, "clock": hud.clock,
         "progress": hud.progress, "live": hud.live, "legs": hud.legs,

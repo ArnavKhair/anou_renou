@@ -18,6 +18,7 @@ import numpy as np
 
 import config as C
 from pose import Frame
+from steady import Steady
 
 HERE = Path(__file__).parent
 
@@ -45,34 +46,6 @@ def find_builtin():
     return 0
 
 
-class OneEuro:
-    """One Euro filter over all keypoints at once: steady when still, quick when moving."""
-
-    def __init__(self, min_cutoff=C.ONE_EURO_MIN_CUTOFF, beta=C.ONE_EURO_BETA, d_cutoff=1.0):
-        self.min_cutoff, self.beta, self.d_cutoff = min_cutoff, beta, d_cutoff
-        self.reset()
-
-    def reset(self):
-        self.t = self.x = self.dx = None
-
-    @staticmethod
-    def _alpha(cutoff, dt):
-        r = 2 * np.pi * cutoff * dt
-        return r / (r + 1)
-
-    def __call__(self, t, x):
-        if self.t is None or t - self.t > 0.5:     # first sight, or back after a gap
-            self.t, self.x, self.dx = t, x.copy(), np.zeros_like(x)
-            return x.copy()
-        dt = max(t - self.t, 1e-3)
-        a_d = self._alpha(self.d_cutoff, dt)
-        self.dx = a_d * (x - self.x) / dt + (1 - a_d) * self.dx
-        a = self._alpha(self.min_cutoff + self.beta * np.abs(self.dx), dt)
-        self.x = a * x + (1 - a) * self.x
-        self.t = t
-        return self.x.copy()
-
-
 class CameraSource:
     def __init__(self, camera=None):
         import cv2
@@ -92,21 +65,39 @@ class CameraSource:
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, C.CAMERA_SIZE[1])
         if not self.cap.isOpened():
             raise SystemExit(
-                f"Couldn't open camera {camera}. Check System Settings > Privacy & Security > Camera "
-                "allows your terminal app, then quit and reopen it. `python pose_source.py --list` shows the cameras.")
+                f"Couldn't open camera {camera}. macOS gives camera access to the app that starts Renou, and some apps "
+                "can't ask for it. Start it by double-clicking `Start Renou.command`, which uses Terminal.\n"
+                "If that fails too, turn on Terminal in System Settings > Privacy & Security > Camera, then quit and "
+                "reopen Terminal. `python pose_source.py --list` shows the cameras.")
 
         self.want_mask = C.FEED_MODE == "silhouette"
-        self.landmarker = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
-            base_options=tasks.BaseOptions(model_asset_path=str(model)),
-            running_mode=vision.RunningMode.VIDEO,
-            num_poses=1,
-            output_segmentation_masks=self.want_mask,
-        ))
-        self.smooth = OneEuro()
+        self.landmarker = self._landmarker(vision, tasks.BaseOptions, model)
+        self.steady = Steady()
         self.start = time.monotonic()
         self.last_ms = -1
         self.pose_on = True        # the app turns this off outside sessions
         self.misses = 0
+
+    def _landmarker(self, vision, base, model):
+        """The most accurate model on the graphics chip if it will run there, or else the smaller one."""
+        best = HERE / C.POSE_MODEL_BEST
+        gpu = base.Delegate.GPU
+        for path, delegate in [(best, gpu), (model, gpu), (model, base.Delegate.CPU)]:
+            try:
+                landmarker = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+                    base_options=base(model_asset_path=str(path), delegate=delegate),
+                    running_mode=vision.RunningMode.VIDEO,
+                    num_poses=1,
+                    output_segmentation_masks=self.want_mask,
+                ))
+                if path != best:
+                    print("Using the smaller pose model, so the skeleton may be less exact. "
+                          "`python setup_models.py` downloads the better one.")
+                self.on_gpu = delegate == gpu
+                return landmarker
+            except Exception as e:
+                problem = e
+        raise SystemExit(f"The pose model wouldn't start: {problem}")
 
     def _open(self, camera, wait_s=30):
         """Opens the camera. The first time, macOS asks for permission and OpenCV fails straight
@@ -141,19 +132,20 @@ class CameraSource:
         return frame
 
     def _pose(self, frame, aspect):
-        rgb = self.cv2.cvtColor(frame.image, self.cv2.COLOR_BGR2RGB)
+        # The graphics chip needs the fourth channel
+        rgb = self.cv2.cvtColor(frame.image, self.cv2.COLOR_BGR2RGBA if self.on_gpu else self.cv2.COLOR_BGR2RGB)
+        kind = self.mp.ImageFormat.SRGBA if self.on_gpu else self.mp.ImageFormat.SRGB
         ms = max(int(frame.t * 1000), self.last_ms + 1)      # must always increase
         self.last_ms = ms
         out = self.landmarker.detect_for_video(
-            self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb), ms)
+            self.mp.Image(image_format=kind, data=rgb), ms)
         if not out.pose_landmarks:
             return
         raw = np.array([[p.x * aspect, p.y, p.visibility] for p in out.pose_landmarks[0]])
         # A joint guessed outside the picture isn't a measurement
         outside = (raw[:, 0] < 0) | (raw[:, 0] > aspect) | (raw[:, 1] < 0) | (raw[:, 1] > 1)
         raw[outside, 2] = 0.0
-        raw[:, :2] = self.smooth(frame.t, raw[:, :2])
-        frame.kp = raw.round(5)
+        frame.kp = self.steady(frame.t, raw).round(5)
         if self.want_mask and out.segmentation_masks:
             frame.mask = np.squeeze(out.segmentation_masks[0].numpy_view()).copy()
 

@@ -28,13 +28,19 @@ def save(participant, results, folder=None):
         f.write(json.dumps(entry) + "\n")
 
 
+def kind(r):
+    """Only like is compared with like: how it was measured, and for balance how many stances there were."""
+    method = r.get("method", "full_body")          # older files: legs were required
+    return method if r.get("stances", 4) == 4 else f"{method}, {r['stances']} stances"
+
+
 def remember(last, results):
     """Adds results to {exercise: {method: result}}. A count made from trunk sway and one made
     from the knees aren't the same measurement, so each method keeps its own last result."""
     out = {name: dict(methods) for name, methods in last.items()}
     for name, r in results.items():
         if r:
-            out.setdefault(name, {})[r.get("method", "full_body")] = r     # older files: legs were required
+            out.setdefault(name, {})[kind(r)] = r
     return out
 
 
@@ -57,14 +63,14 @@ def past_values(participant, folder=None):
         for name, r in entry["results"].items():
             value = r.get(HEADLINE.get(name)) if r else None
             if value is not None:
-                out.setdefault(name, {}).setdefault(r.get("method", "full_body"), []).append(value)
+                out.setdefault(name, {}).setdefault(kind(r), []).append(value)
     return out
 
 
 def trend(name, r, past):
     """Earlier numbers measured the same way, then today's. Empty if there's nothing to compare."""
     today = r.get(HEADLINE.get(name)) if r else None
-    before = past.get(name, {}).get(r["method"], []) if r else []
+    before = past.get(name, {}).get(kind(r), []) if r else []
     return [*before[-7:], today] if today is not None and before else []
 
 
@@ -76,7 +82,8 @@ def _change(now, before, unit):
         return "same as last time"
     if abs(diff) == 1 and len(unit) > 2:
         unit = unit.removesuffix("s")          # 1 stand, 1 step
-    return f"{abs(diff):g} {unit} {'more' if diff > 0 else 'less'} than last time"
+    fewer = "fewer" if unit in ("stand", "stands", "step", "steps") else "less"
+    return f"{abs(diff):g} {unit} {'more' if diff > 0 else fewer} than last time"
 
 
 def _pair(r, show):
@@ -84,7 +91,7 @@ def _pair(r, show):
     return "   ".join(f"{side[0].upper()} {show(r[side])}" for side in ("left", "right") if r[side] is not None)
 
 
-LABELS = {"chair_stand": "Chair stands", "five_stand": "Five stands", "tug": "Up and Go",
+LABELS = {"chair_stand": "Stand and sit", "five_stand": "Five quick stands", "tug": "Short walk",
           "arm_raise": "Arm raise", "balance": "Balance", "turn": "Turn on the spot", "reach": "Reach forward",
           "step_test": "Steps in 2 minutes", "dual_task": "March and count"}
 
@@ -100,7 +107,7 @@ def _value(name, r, old):
             return "not timed", ""
         return f"{r['seconds']:.1f} s", _change(r["seconds"], old.get("seconds"), "s")
     if name == "balance":
-        return f"{r['passed']} of 4", _change(r["passed"], old.get("passed"), "stances")
+        return f"{r['passed']} of {r.get('stances', 4)}", _change(r["passed"], old.get("passed"), "stances")
     if name == "arm_raise":
         return _pair(r, lambda a: f"{a}°") or "not measured", ""
     if name == "turn":
@@ -124,7 +131,7 @@ def rows(results, last=None):
         if not r:
             out.append((LABELS[name], "skipped", "", False))
             continue
-        old = (last or {}).get(name, {}).get(r["method"], {})
+        old = (last or {}).get(name, {}).get(kind(r), {})
         value, note = _value(name, r, old)
         if r["confidence"] == "low" and value[0] in "+-0123456789":
             value = f"about {value}"
