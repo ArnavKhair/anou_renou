@@ -30,6 +30,7 @@ class StandCounter:
 
 class ChairExercise(Exercise):
     uses = "chair"
+    needs_chair = True
     steady_helps = True
     not_ready = L.CHAIR_SIT
 

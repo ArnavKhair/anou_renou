@@ -135,7 +135,7 @@ class ShortMarch(StepTest):
     name, title = "short_march", "Easy march"
     intro = L.MARCH
     seconds, line = C.SHORT_MARCH_S, False
-    can_hold = True
+    can_hold = needs_chair = True
     up_at, down_at = C.DUAL_KNEE_UP_AT, C.DUAL_KNEE_DOWN_AT
 
 

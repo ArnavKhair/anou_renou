@@ -4,6 +4,7 @@
     python app.py --sim --sim-helper                 ...with a helper who gets in the way once, and helps once
     python app.py --participant P01                  the real thing, small space
     python app.py --participant P01 --checkup        the full set of tests, every few weeks, instead of an everyday session
+    python app.py --participant P01 --no-chair       for testing: only what can be done standing, with no chair at all
     python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
     python app.py --participant P01 --space large    with a 3 m walk, side on
     python app.py --participant P01 --record runs/p01-try1.jsonl
@@ -61,7 +62,7 @@ class Who(Step):
         if self.phase == "running" and key in (SPACE, MORE) and t - self.t0 > 0.7:     # not a double press of Start
             self.first = key == SPACE
             self.answer(self.first)
-            self.say(self.yes if self.first else self.no)
+            self.say(L.pick(self.yes, self.cal.alone, chair=self.cal.chair) if self.first else self.no)
             self.phase = "answered"
 
     def update(self, frame, speaking):
@@ -173,14 +174,15 @@ class Session:
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
                  past=None, helper=None, on_progress=None, meet=True, program="checkup"):
         self.helper = helper           # True or False if that's already known; None = ask
-        self.program = program         # "supported", "confident" or "checkup"; None = ask which of the first two
+        self.program = program         # "supported", "confident", "checkup" or "no_chair"; None = ask which of the first two
         self.names, self.meet = names, meet
         self.rest_s = C.REST_S if rest_s is None else rest_s
         self.past = past or {}         # earlier headline numbers, for the trend on the results screen
         self.space = space or C.SPACE
         self.height_cm = height_cm
         if program != "checkup" and self.space != "small":
-            raise SystemExit("The everyday sessions face Renou all the way through. In a large space there's only the check-up.")
+            raise SystemExit("The everyday sessions, and the one without a chair, face Renou all the way through. "
+                             "In a large space there's only the check-up.")
         for kind in C.SESSIONS if program is None else [program]:
             self._plan(kind)           # so a mistake in config.py shows now, and not in the middle of a session
         self.on_results = on_results
@@ -198,12 +200,18 @@ class Session:
         """Every step, from the clock and back to it."""
         names = self.names
         if names is None:
-            names = C.EXERCISES[self.space] if program == "checkup" else C.SESSIONS[program]
+            names = (C.EXERCISES[self.space] if program == "checkup" else C.NO_CHAIR if program == "no_chair"
+                     else C.SESSIONS[program])
         unknown = set(names) - set(exercises.ALL)
         if unknown:
             raise SystemExit(f"Unknown exercise in config.py: {', '.join(unknown)}")
         chosen = [exercises.ALL[n] for n in names]
-        if self.space == "small":
+        if program == "no_chair":
+            seated = [c.name for c in chosen if c.needs_chair]
+            if seated:
+                raise SystemExit(f"These need a chair, so they can't be in NO_CHAIR in config.py: {', '.join(seated)}")
+            middle = [FaceCalibration, *chosen]    # nobody sits, so how they stand is all there is to learn
+        elif self.space == "small":
             if "tug" in names:
                 raise SystemExit('Up and Go needs a 3 m walk: use --space large, or "five_stand" in a small space.')
             # Facing the camera throughout, so sitting and standing once covers everything
@@ -220,7 +228,8 @@ class Session:
     def _reset(self):
         # Until they've said, the plan is for holding on
         self.plan = self._plan(self.program or "supported")
-        self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False, hold=self.program == "supported")
+        self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False, hold=self.program == "supported",
+                               chair=self.program != "no_chair")
         self.id = secrets.token_hex(4)             # so that everything saved from one session stays together
         self.results = {}
         self.rows, self.trends = [], []
@@ -669,7 +678,7 @@ class PageWindow:
 
 
 def run_window(args):
-    program = "checkup" if args.checkup or (args.space or C.SPACE) == "large" else None
+    program = "no_chair" if args.no_chair else "checkup" if args.checkup or (args.space or C.SPACE) == "large" else None
     wake = ears = recorder = None
     if args.sim:
         from sim import SimPair, SimPerson, SimVoice, clumsy_helper
@@ -755,7 +764,7 @@ def run_window(args):
             if not args.sim and session.step is not step:      # nothing is being measured yet
                 measuring_soon = session.in_exercise and not isinstance(session.step, Rest)
                 source.refresh(after=C.TRACKER_TIDY if measuring_soon else 0)
-            if not args.sim and step.name == "uncover" and session.step.name != "uncover":
+            if not args.sim and session.cal.chair and step.name == "uncover" and session.step.name != "uncover":
                 if chair_in_view(frame.image) is False:
                     voice.say("I can't see a chair. Please check that it's in the picture.")
             wait = max(0.0, frame.t / args.speed - (time.monotonic() - begun)) if args.sim else 0.0
@@ -785,6 +794,8 @@ def main():
                     help="small: facing Renou, no walking. large: side on, with a 3 m walk")
     ap.add_argument("--checkup", action="store_true",
                     help="the full set of tests, for every few weeks, instead of an everyday session")
+    ap.add_argument("--no-chair", action="store_true",
+                    help="for testing: only the exercises done standing, with no chair in the room")
     ap.add_argument("--height-cm", type=float, metavar="CM", help="the person's height, to show reach in cm")
     ap.add_argument("--camera", type=int, help="camera number from `pose_source.py --list`")
     ap.add_argument("--no-mic", "--no-wake", action="store_true", help="keep the mic off; buttons only")
@@ -805,6 +816,8 @@ def main():
         ap.error("--sim-helper needs --sim")
     if args.sim_voice and (not args.sim or args.speed != 1):
         ap.error("--sim-voice needs --sim at normal speed")
+    if args.no_chair and (args.checkup or args.space == "large"):
+        ap.error("--no-chair is a session of its own, for the small space: leave out --checkup and --space large")
     if args.height_cm is not None and not 100 <= args.height_cm <= 230:
         ap.error("--height-cm should be in centimetres, for example 165")
     if args.replay:

@@ -126,7 +126,7 @@ def state(frame, session, voice, sim=False, listening=False, commanding=False, l
         "scene": name, "step": step.name, "title": step.title,
         "t": frame.t, "sim": sim, "listening": listening, "speaking": speaking,
         "covered": bool(frame.covered), "why_paused": session.paused,
-        "caption": caption(session, name, saying), "alone": session.cal.alone, "hold": session.cal.hold,
+        "caption": caption(session, name, saying), "alone": session.cal.alone, "hold": session.cal.hold, "chair": session.cal.chair,
         "assisted": bool(getattr(step, "assisted", False)),
         "hint": "" if name == "place" or hud.clock else hint,
         "big": hud.big, "unit": hud.unit, "about": hud.about, "clock": hud.clock,

@@ -15,6 +15,8 @@ SESSIONS = {
     "supported": ["arm_raise", "easy_stand", "heel_raise", "balance", "side_step", "short_march"],
     "confident": ["arm_raise", "chair_stand", "heel_raise", "balance", "side_step", "back_step", "turn", "step_test"],
 }
+# For trying Renou out where there's no chair: `app.py --no-chair`. Everything here is done standing, with nothing to hold.
+NO_CHAIR = ["arm_raise", "heel_raise", "balance", "side_step", "back_step", "turn", "reach", "step_test"]
 # The check-up, every few weeks: `app.py --checkup`. The large space only has this one.
 # Remove a test by deleting its name. "dual_task" (march, then march while counting) can be added to either.
 EXERCISES = {

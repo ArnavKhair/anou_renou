@@ -15,6 +15,7 @@ class Calibration:
     height_cm: float | None = None     # only to turn reach into centimetres
     alone: bool = False                # nobody there to help
     hold: bool = False                 # they'd like to hold on to their chair today
+    chair: bool = True                 # there is one; False = testing without, all of it standing
     # at the chair
     sit_y: float | None = None         # hip height seated
     stand_y: float | None = None       # hip height standing
@@ -231,11 +232,14 @@ class StandCalibration(_Calibrate):
 
 
 class FaceCalibration(_Calibrate):
+    """Standing, facing Renou. In a large space it comes after the chair tests; without a chair it's all the set-up there is."""
     name, title = "face", "Turn to face me"
     prompt = L.FACE
     thanks = L.FACED
 
     def __init__(self, cal, view="front"):
+        if not cal.chair:
+            self.prompt, self.title = L.STAND_FIRST, "Getting set up"
         super().__init__(cal)
         self.view = "front"
 

@@ -225,8 +225,8 @@ function drawDemo(g, w, h, name, t, stage, tones, shade, small, hold) {
   paint(g, j, walk, u);
 }
 
-// Who's here: you beside your chair, or you with someone
-function drawWho(g, w, h, two, t, shade) {
+// Who's here: you beside your chair, if there is one, or you with someone
+function drawWho(g, w, h, two, t, shade, withChair) {
   const u = h * .86, floor = h * .95, breath = k => .006 * Math.sin(t * 1.5 + k);
   const at = x => p => [w / 2 + x * u + p[0] * u, floor - (p[1] - p[2] * .15) * u];
   const under = (x, r) => { g.fillStyle = shade; g.beginPath(); g.ellipse(w / 2 + x * u, floor, r * u, .032 * u, 0, 0, 7); g.fill(); };
@@ -236,9 +236,9 @@ function drawWho(g, w, h, two, t, shade) {
     wear(FRIEND); stand(.2, -.35, 2, [8, 8]);
     wear(ON_LIGHT); stand(-.2, .35, 0, [8, 8]);
   } else {
-    under(0, .44); wear(ON_LIGHT);
-    chair(g, at(.07), u, -.5);
-    stand(-.18, .3, 0, [8, 8]);
+    under(0, withChair ? .44 : .24); wear(ON_LIGHT);
+    if (withChair) chair(g, at(.07), u, -.5);
+    stand(withChair ? -.18 : 0, .3, 0, [8, 8]);
   }
 }
 

@@ -43,6 +43,12 @@ so the same person can take the gentler one on a bad day.
 - What's in each session, and the order, is `SESSIONS` in `config.py`.
 - **Have a physiotherapist look over both sessions before older adults try them.** The choice of exercises follows common home programmes such as Otago, but the mix, order and numbers haven't been reviewed by anyone clinical.
 
+**Without a chair, for testing only (28 Dec 2026).** `--no-chair` is for trying Renou out where there's no chair:
+`python app.py --no-chair`, or `"./Start Renou.command" --no-chair` from Terminal. Everything is done standing: arm raise, 10 heel raises, balance, 10 side steps, 10 steps back, turn on the spot,
+reach forward and the 2-minute march. Set-up is only standing still, facing Renou. It doesn't ask about holding on, and never mentions a chair.
+The chair stand, five quick stands, easy stands, short walk and easy march are left out, because they need one. The list is `NO_CHAIR` in `config.py`.
+It isn't a session for older adults: there's nothing to hold on to.
+
 **With a helper, Renou follows only the person (27 Dec 2026).** Each has a tracker of their own (`second.py`), and `follow.py` decides who's who.
 - **On the TV:** the person's skeleton is white. The helper's is thinner and gray: it's only used to see where they are and whether they help.
 - **Lift a hand.** After the camera is uncovered, the person holds one hand up for a second. Renou follows them for the rest of the session. If lifting a hand is hard,
@@ -131,6 +137,7 @@ python voice.py --test-wake             # 3. does the wake word work on this Mac
 python voice.py --test-commands         #    and the commands?
 python app.py --participant P01 --height-cm 165            # 4. the real thing, small space
 python app.py --participant P01 --checkup                  #    or the full set of tests, every few weeks
+python app.py --no-chair                                   #    or, for testing, everything that needs no chair
 python app.py --participant P01 --space large              #    or the tests with a 3 m walk
 ```
 
@@ -237,7 +244,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 34 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), and 55 logic tests with the simulated person: full sessions in both spaces, with and
+`python -m pytest tests -q` runs 35 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), 13 of the session without a chair (`test_no_chair.py`), and 55 logic tests with the simulated person: full sessions in both spaces, with and
 without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests

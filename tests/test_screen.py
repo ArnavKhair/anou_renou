@@ -40,7 +40,7 @@ def play(person, session, on_state, max_s=1500, answer=MORE):
 
 @pytest.mark.parametrize("space, legs, program, answer", [
     ("small", False, "checkup", MORE), ("small", True, "checkup", MORE), ("large", True, "checkup", MORE),
-    ("small", False, None, SPACE), ("small", True, None, MORE)])       # both everyday sessions, after both questions
+    ("small", False, "no_chair", SPACE), ("small", False, None, SPACE), ("small", True, None, MORE)])       # both everyday sessions, after both questions
 def test_every_moment_can_be_shown(space, legs, program, answer):
     scenes, captions = set(), set()
 

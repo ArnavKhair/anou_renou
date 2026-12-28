@@ -108,12 +108,13 @@ class Exercise(Step):
     not_ready = ""                 # spoken if the start position isn't reached
     go = L.GO                      # None = run() handles its own starts
     may_leave = False              # walking out of the picture is part of it
+    needs_chair = False            # to sit on or to hold: left out when there's no chair
     can_hold = False               # there may be a hand on the chair, if they've said they want to hold on today
     arms_out = False               # it puts the arms out, so an arm near the helper isn't holding on
 
     def __init__(self, cal):
         super().__init__(cal)
-        self.intro = L.pick(self.intro, cal.alone, cal.hold)
+        self.intro = L.pick(self.intro, cal.alone, cal.hold, cal.chair)
         self.cheered = set()
         self.t0 = None             # when "Go" was said
         self.hud.caption = self.intro

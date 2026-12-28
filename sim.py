@@ -122,7 +122,7 @@ class SimPerson:
         self.up = self.across = self.smaller = dx = 0.0
         if name != "side_step":
             self.beside = 0.0
-        sitting = name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand", "easy_stand")
+        sitting = session.cal.chair and name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand", "easy_stand")
         if step.name == "sit" and self.misheard:
             sitting = False
         if step.name == "stand" and step.phase == "outro" and step.go_back:
