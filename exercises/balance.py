@@ -46,6 +46,10 @@ class Balance(Exercise):
         self.helper_stop = False
         self.still.reset()
 
+    def redo(self):
+        self._new_stance()
+        return True
+
     def legs(self, kp):
         return P.feet_seen(kp)
 

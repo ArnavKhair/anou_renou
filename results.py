@@ -1,6 +1,8 @@
 """Saves numbers only, one line per session, and compares with the last one.
+A session is saved after every exercise, so stopping halfway loses only the exercise that was going on.
 People are compared with their own last session, never with each other."""
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -20,18 +22,29 @@ def history(participant, folder=None):
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def save(participant, results, folder=None):
+def save(participant, results, folder=None, session=None):
+    """Adds a line, or replaces the one saved earlier in the same session."""
     path = _path(participant, folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = {"participant": participant, "time": datetime.now().isoformat(timespec="seconds"), "results": results}
-    with path.open("a") as f:
-        f.write(json.dumps(entry) + "\n")
+    lines = [line for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    if session:
+        entry["session"] = session
+        lines = [line for line in lines if json.loads(line).get("session") != session]
+    part = path.with_suffix(f".{os.getpid()}")
+    part.write_text("\n".join([*lines, json.dumps(entry)]) + "\n")
+    part.replace(path)                             # all at once, so a crash can't leave half a file
 
 
 def kind(r):
-    """Only like is compared with like: how it was measured, and for balance how many stances there were."""
-    method = r.get("method", "full_body")          # older files: legs were required
-    return method if r.get("stances", 4) == 4 else f"{method}, {r['stances']} stances"
+    """Only like is compared with like: how it was measured, whether the helper gave a hand, and for balance how
+    many stances there were."""
+    parts = [r.get("method", "full_body")]         # older files: legs were required
+    if r.get("stances", 4) != 4:
+        parts.append(f"{r['stances']} stances")
+    if r.get("assisted"):
+        parts.append("assisted")
+    return ", ".join(parts)
 
 
 def remember(last, results):
@@ -135,5 +148,5 @@ def rows(results, last=None):
         value, note = _value(name, r, old)
         if r["confidence"] == "low" and value[0] in "+-0123456789":
             value = f"about {value}"
-        out.append((LABELS[name], value, note, r.get("discuss", False)))
+        out.append((LABELS[name] + " (assisted)" * bool(r.get("assisted")), value, note, r.get("discuss", False)))
     return out

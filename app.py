@@ -1,6 +1,7 @@
-"""Renou Level 1. One session: wake -> is someone with you? -> uncover -> calibrate -> exercises, with rests -> results -> cover.
+"""Renou Level 1. One session: wake -> is someone with you? -> uncover -> (lift a hand) -> calibrate -> exercises, with rests -> results -> cover.
 
     python app.py --sim                              simulated person, no camera or mic
+    python app.py --sim --sim-helper                 ...with a helper who gets in the way once, and helps once
     python app.py --participant P01                  the real thing, small space
     python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
     python app.py --participant P01 --space large    with a 3 m walk, side on
@@ -9,10 +10,11 @@
 
 Renou is controlled by its buttons or by voice; nothing on the TV can be clicked. On a Mac, keys stand
 in for the buttons: space start/pause/carry on, s skip, m more rest, Esc finish and show results,
-b a foot moved (helper, during balance), f TV full screen, q quit
+b a foot moved (helper, during balance), h assisted on/off, if Renou got that wrong, f TV full screen, q quit
 """
 import argparse
 import json
+import secrets
 import time
 from pathlib import Path
 
@@ -22,12 +24,13 @@ import config as C
 import exercises
 import lines as L
 import results as R
-from calibrate import Calibration, FaceCalibration, SitCalibration, StandCalibration
+from calibrate import Calibration, FaceCalibration, Meet, SitCalibration, StandCalibration
 from exercises.base import Step
+from follow import Follow, HandUp, touching
 from pose import Frame
 from screen import commands
 
-SPACE, SKIP, END, WAKE, FOOT, MORE = "space", "skip", "end", "wake", "foot", "more"
+SPACE, SKIP, END, WAKE, FOOT, MORE, HELPED = "space", "skip", "end", "wake", "foot", "more", "helped"
 
 
 # ---- Steps around the exercises -------------------------------------------
@@ -151,7 +154,7 @@ class Session:
     It knows nothing about cameras, speakers or windows."""
 
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
-                 past=None, helper=None):
+                 past=None, helper=None, on_progress=None, meet=True):
         self.helper = helper           # True or False if that's already known; None = ask
         self.rest_s = C.REST_S if rest_s is None else rest_s
         self.past = past or {}         # earlier headline numbers, for the trend on the results screen
@@ -172,27 +175,42 @@ class Session:
             front = [c for c in chosen if c.uses == "front"]
             middle = [SitCalibration, StandCalibration, *chair] if chair else []
             middle += [FaceCalibration, *front] if front else []
-        self.plan = [Idle, *([Who] if helper is None else []), Uncover, *middle, Results, Cover]
+        # On their own there's nobody to mix them up with, so then Meet is passed over
+        self.plan = [Idle, *([Who] if helper is None else []), Uncover, *([Meet] if meet and helper is not False else []),
+                     *middle, Results, Cover]
         self.on_results = on_results
+        self.on_progress = on_progress             # after each exercise, with the results so far
         self.last = last or {}
         self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
         self.idle_foot = ""
         self.hush = False              # set when current speech should be cut off
         self.sessions_done = 0
+        self.glanced = 0.0
         self.t = 0.0
         self._reset()
 
     def _reset(self):
         self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False)
+        self.id = secrets.token_hex(4)             # so that everything saved from one session stays together
         self.results = {}
         self.rows, self.trends = [], []
-        self.paused = None             # None, "key" or "covered"
+        self.paused = None             # None, "key", "covered" or "helper"
+        self.follow = Follow()
+        self.hand = HandUp()           # lifted again when Renou has lost track of who's who
+        self.assisted = {}             # {exercise: "seen" or "said"}: who noticed that the helper gave a hand, Renou or someone with the key
+        self.corrected = set()         # exercises someone has set by hand: Renou doesn't change those
+        self.redos = {}                # {exercise: times done again from the start}
+        self.trouble = ""              # why it's paused for the helper
+        self._trouble_since = self._clear_since = self._touch_since = self._touch_last = self._told_at = None
         self._covered_since = self._uncovered_since = None
         self._enter(0)
 
     def _enter(self, i, rest_first=False):
         """Starts step i, or the rest before it."""
+        if self.plan[i] is Meet and self.cal.alone:
+            i += 1
         self.i = i
+        self._trouble_since = self._touch_since = None
         cls = self.plan[i]
         if rest_first:
             self.step, self.entered = Rest(self.cal, cls, self.rest_s), self.t
@@ -204,6 +222,7 @@ class Session:
             self.step = cls(self.cal)
             if getattr(cls, "uses", None) == "chair":
                 self.step.view = at_chair
+            self.step.assisted = cls.name in self.assisted if cls.name in exercises.ALL else False     # helped the first time round still counts
         self.entered = self.t
         if isinstance(self.step, Results):
             self.rows = R.rows(self.results, self.last)
@@ -225,9 +244,128 @@ class Session:
         return not isinstance(self.step, (Idle, Who, _Shutter, Results))
 
     @property
+    def needs_body(self):
+        """Whether to look for the person's body in the picture. Not in a rest: nothing is measured, and it's a lot of
+        work. Without the camera picture the body is all there is to see, so then it stays."""
+        resting = isinstance(self.step, Rest) and C.FEED_MODE == "video"
+        return self.in_exercise and self.paused in (None, "helper") and not resting
+
+    def glance_due(self, t):
+        """With a helper, a quick look now and then during a rest, so as not to lose track of who's who."""
+        return (isinstance(self.step, Rest) and not self.paused and self.follow.locked and self.follow.people > 1
+                and t - self.glanced >= C.GLANCE_S)
+
+    @property
     def can_skip(self):
         """Not during set-up: nothing can be measured without it, so one press would lose the exercises."""
-        return self.in_exercise and self.step.name not in ("sit", "stand", "face")
+        return self.in_exercise and self.step.name not in ("meet", "sit", "stand", "face")
+
+    def _keep_result(self):
+        if self.step.name in exercises.ALL:
+            self.results[self.step.name] = self.step.result
+            self._note_help(self.step.name)
+            if self.on_progress and any(self.results.values()):
+                self.on_progress(self.results)
+
+    # ---- the helper
+    @property
+    def can_correct(self):
+        """The exercise whose "assisted" can be put right by hand: this one or, in a rest, the one before."""
+        name = self.step.name
+        if isinstance(self.step, Rest):
+            name = next(reversed(self.results), None)
+            name = name if self.results.get(name) else None
+        return name if not self.cal.alone and name in exercises.ALL else None
+
+    def _note_help(self, name):
+        r = self.results.get(name)
+        if r:
+            r.pop("assisted", None), r.pop("assisted_by", None)
+            if name in self.assisted:
+                r.update(assisted=True, assisted_by=[self.assisted[name]])
+
+    def _correct(self, name):
+        """Someone with the key says Renou got it wrong: assisted becomes not assisted, and the other way round."""
+        self.corrected.add(name)
+        if self.assisted.pop(name, None) is None:
+            self.assisted[name] = "said"
+        if self.step.name == name:
+            self.step.assisted = name in self.assisted
+        if self.results.get(name):                     # resting: the result is already in
+            self._note_help(name)
+            if self.on_progress:
+                self.on_progress(self.results)
+
+    def _watch_helper(self, frame):
+        """During an exercise: pause if the helper is in the way, and notice when they give a hand."""
+        step, t = self.step, frame.t
+        if step.name not in exercises.ALL or step.phase != "running":
+            self._trouble_since = self._touch_since = None
+            return
+        trouble = "" if frame.trouble == "unsure" and step.may_leave else frame.trouble
+        if not trouble:
+            self._trouble_since = None
+        elif self._trouble_since is None:
+            self._trouble_since = t
+        elif t - self._trouble_since >= C.BLOCKED_S:
+            if self.redos.get(step.name, 0) < C.REDO_MAX:
+                self._pause("helper")
+                self.trouble, self._clear_since, self._told_at = trouble, None, t
+                self.say.append(L.TROUBLE[trouble])
+                return
+            step.evidence.blocked = True               # enough is enough: carry on, but don't trust it much
+        both = frame.kp is not None and frame.other is not None
+        touch = touching(frame.kp, frame.other, not step.arms_out) if both else None
+        if touch:
+            where, plain = touch
+            self._touch_since = t if self._touch_since is None else self._touch_since
+            self._touch_last = t
+            if t - self._touch_since >= (C.TOUCH_S if plain else C.TOUCH_HIDDEN_S):
+                frame.touch = tuple(where)
+                if step.name not in self.corrected:
+                    self.assisted.setdefault(step.name, "seen")
+                    step.assisted = True               # noted, not interrupted: doing it again doesn't undo it
+        elif self._touch_since is not None and t - self._touch_last > 0.2:
+            self._touch_since = None
+
+    def _wait_for_clear(self, frame, speaking):
+        """Paused because of the helper: go again once the person is in clear view."""
+        t = frame.t
+        if frame.trouble and frame.trouble != self.trouble:
+            self.trouble, self._told_at = frame.trouble, t - C.REPROMPT_S     # something else is needed now, so say so
+        if frame.kp is None or frame.trouble or speaking:
+            self._clear_since = None
+        elif self._clear_since is None:
+            self._clear_since = t
+        elif t - self._clear_since >= C.CLEAR_S:
+            self.paused = None
+            if self.step.redo():
+                self.say.append(L.AGAIN)
+            else:
+                name = self.step.name
+                self.redos[name] = self.redos.get(name, 0) + 1
+                self._enter(self.i)
+                self.step.once_more()
+            return
+        if speaking:
+            self._told_at = max(self._told_at, t)
+        elif frame.trouble and t - self._told_at >= C.REPROMPT_S:
+            self.say.append(L.TROUBLE[self.trouble])
+            self._told_at = t
+
+    def _who_is_who(self, frame):
+        """Follows the person. If they get lost, lifting a hand again always works."""
+        self.follow(frame)
+        if isinstance(self.step, Rest) and C.FEED_MODE == "video" and frame.image is not None:
+            self.glanced = frame.t if frame.bodies is not None else self.glanced
+            frame.kp = frame.other = None          # only a glance: no skeletons in a rest
+        if self.follow.locked and frame.kp is None and frame.bodies and frame.trouble:
+            found = self.hand.update(frame.t, frame.bodies)
+            if found is not None:
+                self.follow.lock(frame, found)
+                self.hand.reset()
+        else:
+            self.hand.reset()
 
     def _next(self, rest=True):
         if isinstance(self.step, Rest):
@@ -239,8 +377,7 @@ class Session:
         if getattr(self.step, "gave_up", False):
             self._reset()
             return
-        if self.step.name in exercises.ALL:
-            self.results[self.step.name] = self.step.result
+        self._keep_result()
         if self.i + 1 == len(self.plan):
             self.sessions_done += 1
             self._reset()
@@ -249,8 +386,7 @@ class Session:
         self._enter(self.i + 1, rest_first=tired and self.plan[self.i + 1] is not Results)
 
     def _end_early(self):
-        if self.step.name in exercises.ALL:
-            self.results[self.step.name] = self.step.result
+        self._keep_result()
         self.paused = None
         self.hush = True
         self._enter(next(i for i, s in enumerate(self.plan) if s is Results))
@@ -298,7 +434,7 @@ class Session:
             self._uncovered_since = None
             if self._covered_since is None:
                 self._covered_since = frame.t
-            if not self.paused and frame.t - self._covered_since >= C.COVER_HOLD_S:
+            if self.paused in (None, "helper") and frame.t - self._covered_since >= C.COVER_HOLD_S:
                 self._pause("covered")
         else:
             self._covered_since = None
@@ -311,7 +447,13 @@ class Session:
         """One frame in, lines to speak out. `hush` is True if old speech should stop first."""
         self.t = frame.t
         self.hush = False
+        self.say = []                  # what the session itself has to say, before the step
+        self._who_is_who(frame)
         for key in keys:
+            if key == HELPED:
+                if self.can_correct:
+                    self._correct(self.can_correct)
+                continue
             self._key(key, frame)
             if not self.paused:
                 self.step.on_key(key, frame.t)
@@ -320,11 +462,18 @@ class Session:
             self._watch_shutter(frame)
         else:
             self._covered_since = self._uncovered_since = None
-        if self.paused:
-            return []
         # After a hush the old speech is gone, whatever the flag read at the start of this frame
-        self.step.update(frame, speaking and not self.hush)
-        said = self.step.take_speech()
+        speaking = speaking and not self.hush
+        if not self.paused:
+            self._watch_helper(frame)
+        elif self.paused == "helper":
+            self._wait_for_clear(frame, speaking)
+        if self.paused:
+            return self.say
+        self.step.update(frame, speaking)
+        said = [*self.say, *self.step.take_speech()]
+        if isinstance(self.step, Meet) and self.step.found is not None and not self.follow.locked and frame.bodies:
+            self.follow.lock(frame, self.step.found)
         if self.step.done:
             self._next()
         return said
@@ -337,18 +486,20 @@ def speak(voice, session, lines):
         voice.say(line)
 
 
-# ---- Recording: keypoints, light level, talking and keys. No images. ----------
+# ---- Recording: keypoints, light level, talking and keys, and with a helper the average colour of what each wears.
+# No images. It's written before anyone has worked out who's who, so a replay tests that too.
 class Recorder:
     def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.f = path.open("w")
-        self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm,
+        self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm, "meet": True,
                                  "rest_s": C.REST_S if rest_s is None else rest_s, "helper": helper}) + "\n")
 
     def write(self, frame, speaking, keys):
+        everyone = {} if frame.bodies is None else {"bodies": [kp.tolist() for kp in frame.bodies], "looks": frame.looks}
         self.f.write(json.dumps({
-            "t": frame.t, "kp": None if frame.kp is None else frame.kp.tolist(),
+            "t": frame.t, "kp": None if frame.kp is None else frame.kp.tolist(), **everyone,
             "b": frame.brightness, "c": frame.contrast, "a": round(frame.aspect, 4),
             "talk": speaking, "keys": list(keys)}) + "\n")
 
@@ -358,10 +509,10 @@ class Recorder:
 
 def recorded_settings(path):
     """Session settings. Recordings from before small spaces have no settings line, and ones
-    from before rests have no "rest_s". Before Renou asked, there was always a helper."""
+    from before rests have no "rest_s". Before Renou asked, there was always a helper, and nobody lifted a hand."""
     with open(path) as f:
         first = json.loads(f.readline() or "{}")
-    return {"rest_s": 0, "helper": True, **(first if "space" in first else {"space": "large", "height_cm": None})}
+    return {"rest_s": 0, "helper": True, "meet": False, **(first if "space" in first else {"space": "large", "height_cm": None})}
 
 
 def recorded(path):
@@ -375,7 +526,9 @@ def recorded(path):
             if "space" in d:           # the settings line
                 continue
             kp = None if d["kp"] is None else np.array(d["kp"])
-            yield (Frame(t=d["t"], kp=kp, brightness=d["b"], contrast=d["c"], aspect=d["a"]), d["talk"], d["keys"])
+            bodies = [np.array(b) for b in d["bodies"]] if "bodies" in d else None
+            yield (Frame(t=d["t"], kp=kp, brightness=d["b"], contrast=d["c"], aspect=d["a"], bodies=bodies,
+                         looks=d.get("looks")), d["talk"], d["keys"])
 
 
 def replay(path, names=None):
@@ -417,7 +570,7 @@ def print_results(results, last=None):
 class PlainWindow:
     """The original OpenCV window (`--plain`), for when there's no browser."""
     TITLE = "Renou"
-    KEYS = {ord(" "): SPACE, ord("s"): SKIP, ord("b"): FOOT, ord("m"): MORE, 27: END, ord("q"): "quit"}
+    KEYS = {ord(" "): SPACE, ord("s"): SKIP, ord("b"): FOOT, ord("h"): HELPED, ord("m"): MORE, 27: END, ord("q"): "quit"}
 
     def __init__(self):
         import cv2
@@ -485,13 +638,16 @@ class PageWindow:
 def run_window(args):
     wake = ears = recorder = None
     if args.sim:
-        from sim import SimPerson, SimVoice
+        from sim import SimPair, SimPerson, SimVoice, clumsy_helper
         print("Simulated person: your camera is off. To see yourself, run:  python app.py")
         source, voice = SimPerson(legs_visible=args.sim_legs), SimVoice()
+        if args.sim_helper:
+            source = SimPair(clumsy_helper(), legs_visible=args.sim_legs)
         if args.sim_voice:
             from voice import Speaker
             voice = Speaker()
-        session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm)
+        session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm,
+                          helper=True if args.sim_helper else None)
         session.idle_text = "Press the button to start."
         session.idle_foot = "Simulation: press space to start"
     else:
@@ -502,11 +658,16 @@ def run_window(args):
         if not args.no_mic:
             wake, ears = open_ears(WakeWord), open_ears(Commands)
 
+        def save(results):
+            try:
+                R.save(args.participant, results, session=session.id)
+            except (OSError, ValueError) as e:     # not worth stopping someone's session for
+                print(f"Couldn't save the results ({e}).")
+
         def finished(results):
             print_results(results, session.last)
-            R.save(args.participant, results)
 
-        session = Session(on_results=finished, last=R.last_results(args.participant), space=args.space,
+        session = Session(on_results=finished, on_progress=save, last=R.last_results(args.participant), space=args.space,
                           height_cm=args.height_cm, past=R.past_values(args.participant))
         if wake is None:
             session.idle_text = "Press the button to start."
@@ -521,8 +682,9 @@ def run_window(args):
         while not screen.closed:
             idle = session.step.name == "idle"
             if not args.sim:
-                # Outside a session the picture is only used to check the shutter
-                source.pose_on = session.in_exercise and not session.paused
+                # The rest of the time the picture is only shown, or used to check the shutter
+                source.pose_on = session.needs_body or session.glance_due(time.monotonic() - source.start)
+                source.people = 1 if session.cal.alone else 2
             available = commands(session, voice.speaking)
             try:                       # the mic is only open while there's something to listen for
                 if wake:
@@ -554,9 +716,12 @@ def run_window(args):
             speaking = voice.speaking
             if recorder:
                 recorder.write(frame, speaking, keys)
-            before = session.step.name
+            step = session.step
             speak(voice, session, session.update(frame, speaking, keys))
-            if not args.sim and before == "uncover" and session.step.name != before:
+            if not args.sim and session.step is not step:      # nothing is being measured yet
+                measuring_soon = session.in_exercise and not isinstance(session.step, Rest)
+                source.refresh(after=C.TRACKER_TIDY if measuring_soon else 0)
+            if not args.sim and step.name == "uncover" and session.step.name != "uncover":
                 if chair_in_view(frame.image) is False:
                     voice.say("I can't see a chair. Please check that it's in the picture.")
             wait = max(0.0, frame.t / args.speed - (time.monotonic() - begun)) if args.sim else 0.0
@@ -593,12 +758,15 @@ def main():
     ap.add_argument("--replay", metavar="FILE", help="re-run the logic on a recording and print the results")
     ap.add_argument("--sim", action="store_true", help="simulated person, no camera or mic")
     ap.add_argument("--sim-legs", action="store_true", help="with --sim: legs in view too")
+    ap.add_argument("--sim-helper", action="store_true", help="with --sim: a helper too, who gets in the way once and helps once")
     ap.add_argument("--speed", type=float, default=1.0, help="with --sim: 4 = four times faster")
     ap.add_argument("--sim-voice", action="store_true", help="with --sim: speak out loud (normal speed only)")
     ap.add_argument("--plain", action="store_true", help="the old, simpler window instead of the browser page")
     ap.add_argument("--port", type=int, default=0, help="fixed port for the page (default: any free one)")
     ap.add_argument("--no-open", action="store_true", help="don't open a window; print the addresses")
     args = ap.parse_args()
+    if args.sim_helper and not args.sim:
+        ap.error("--sim-helper needs --sim")
     if args.sim_voice and (not args.sim or args.speed != 1):
         ap.error("--sim-voice needs --sim at normal speed")
     if args.height_cm is not None and not 100 <= args.height_cm <= 230:

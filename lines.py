@@ -39,11 +39,26 @@ FACE = "Now turn to face me, and stand up tall."
 FACED = "That's perfect."
 ONCE_MORE = "Let's try that once more."
 STAY = "Good. Stay just like that."
+# Only with a helper: Renou learns which of the two people to follow
+MEET = "First, let me see who's who. Lift one hand up high, and hold it there."
+MEET_AGAIN = "Lift one hand up high, and hold it there, so I know it's you."
+MEET_BOTH = "Just one of you, please. The person doing the exercises lifts a hand."
+MEET_OTHERWISE = "If that's hard, your helper can step out of the picture for a moment instead."
+MET = ("There you are. I'll only follow you now. "
+       "Your helper can stay close, to one side of you, but never between us. "
+       "If they give you a hand, that's fine. I'll see it, and make a note.")
 CANT_SEE = "I can't quite see you yet."
 NO_SHOULDERS = "I can't see your shoulders. Could you tilt me back a little?"
 NO_HIPS = "I can't see your hips. Could you move back a little?"
 TURN_TO_ME = "Could you turn to face me?"
 UP_WHEN_READY = "Whenever you're ready, stand up for me."
+
+# ---- The helper gets in the way, or helps ---------------------------------
+TROUBLE = {"blocked": "I can't see you past your helper. Could they step to one side?",
+           "unsure": "I'm not sure who's who. Lift one hand up high for me again?"}
+TROUBLE_NOW = {"blocked": "Helper, please step to one side", "unsure": "Lift one hand up high"}
+AGAIN = "Thank you. Let's do that one again."
+ASSISTED = "I'll note that you had some help with that one."
 
 # ---- Every exercise ------------------------------------------------------
 READY = "Ready?"
@@ -82,7 +97,7 @@ ARMS_NOW = "Lift your arms out and up, then slowly lower them"
 ARMS_DONE = "Lovely. Give your arms a little shake."
 
 BALANCE = {
-    HELPER: ("Let's try your balance. Stand facing me, with your helper close beside you. "
+    HELPER: ("Let's try your balance. Stand facing me, with your helper at your side, not in front. "
              "There are four ways of standing, and we'll hold each one for ten seconds. "
              "Move your arms all you like, but try to keep your feet still."),
     ALONE: ("Let's try your balance. Stand facing me, right beside your chair, so you can hold on any time. "
@@ -101,7 +116,7 @@ BALANCE_ALL = "That's all of them. Really well done."
 BALANCE_STOP = "We'll stop there. That was good work."
 
 TURN = {
-    HELPER: ("Next, a slow turn. Stand facing me, with your helper close beside you. "
+    HELPER: ("Next, a slow turn. Stand facing me, with your helper at your side, not in front. "
              "You'll go all the way round on the spot, until you're facing me again. "
              "There's no hurry. If turning makes you dizzy, please skip this one."),
     ALONE: ("Next, a slow turn. Stand facing me, close enough to touch your chair. "
@@ -116,7 +131,7 @@ TURN_DONE = "Well done. That's both ways."
 TURN_UNTIMED = "Well done. I couldn't time those, so we'll leave them out."
 
 REACH = {
-    HELPER: ("Let's see how far you can reach. Stand side on to me, with your helper next to you. "
+    HELPER: ("Let's see how far you can reach. Stand side on to me, with your helper just behind you. "
              "Lift one arm straight out in front, at shoulder height. "
              "When I say reach, lean forward as far as feels safe, then come back up. Keep your feet where they are."),
     ALONE: ("Let's see how far you can reach. Stand side on to me, with your chair close enough to grab. "
@@ -149,8 +164,12 @@ def steps_done(n, about):
     return f"And stop. That was {'about ' if about else ''}{n} {'step' if n == 1 else 'steps'}. Great work."
 
 
-TUG = ("This one's a short walk. When I say go, stand up and walk to the line, at your normal pace. "
-       "Turn around, come back, and sit down again.")
+TUG = {
+    HELPER: ("This one's a short walk. When I say go, stand up and walk to the line, at your normal pace. "
+             "Turn around, come back, and sit down again. "
+             "Your helper can walk with you, on the far side, so I can still see you."),
+    ALONE: ("This one's a short walk. When I say go, stand up and walk to the line, at your normal pace. "
+            "Turn around, come back, and sit down again.")}
 TUG_OUT, TUG_BACK = "Walk to the line, turn, and come back", "Walk back and sit down"
 TUG_STOPPED = "Let's leave that one there. I couldn't time it."
 

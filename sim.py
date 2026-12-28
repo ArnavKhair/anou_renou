@@ -47,11 +47,16 @@ class SimPerson:
     def __init__(self, stand_period=2.5, tug_seconds=10.4, step_rate=0.8, knee_lift=0.7,
                  count_slowdown=0.8, balance_break=None, cover_at=None, noise=0.0012, seed=1,
                  legs_visible=True, arms=(165, 150), turn_seconds=(4.0, 5.0), back_mistaken=False,
-                 reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
+                 turn_early=None, turn_short=0.0, turn_half=False, look_round=False, reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
         self.legs_visible = legs_visible        # False = the picture stops below the hips
         self.arms = arms                        # highest left, right arm angle
         self.turn_seconds = turn_seconds        # full circle to the right, left
         self.back_mistaken = back_mistaken      # pose model labels a back as a front
+        self.turn_early = turn_early            # sets off this long after being told which way, without waiting for "Go!"
+        self.turn_short = turn_short            # stops this many degrees before facing Renou squarely
+        self.turn_half = turn_half              # goes half way round, then back
+        self.look_round = look_round            # turns side on and back while being told
+        self.told = {}                          # {turn: when they were told which way}
         self.reach = reach                      # torso-lengths
         self.step_on_first_reach = step_on_first_reach
         self.misheard = stands_when_asked_to_sit
@@ -119,6 +124,8 @@ class SimPerson:
             self.rise, dx = self._tug(self.t - step.t0)
         else:
             self._towards(0.0 if sitting else 1.0)
+        if name == "meet" and running:
+            self.arm = (160.0, 0.0)
         if name == "reach":
             return self._hide(self._side(1.0, 0.0, self._reach(step) if running else None))
         if session.space == "large" and name in ("idle", "uncover", "sit", "stand", "chair_stand", "tug"):
@@ -141,10 +148,23 @@ class SimPerson:
 
     def _turn(self, step):
         self.truth["turn"] = self.turn_seconds
-        if step.go_t is None or step.sub not in ("turning", "lost"):
+        n = min(len(step.times), 1)
+        way = -1 if n else 1                                # to the right, then to the left
+        if step.sub == "wait":
+            self.told.setdefault(n, self.t)
+        since = self.t - self.told.get(n, self.t)
+        if self.look_round and since < 2:
+            return way * math.pi / 2 * math.sin(math.pi / 2 * since)
+        if self.turn_early is not None:
+            since -= self.turn_early
+        elif step.go_t is not None and step.sub in ("turning", "lost"):
+            since = self.t - step.go_t - 0.5
+        else:
             return 0.0
-        share = (self.t - step.go_t - 0.5) / self.turn_seconds[min(len(step.times), 1)]
-        return 2 * math.pi * min(max(share, 0.0), 1.0)
+        share = min(max(since / self.turn_seconds[n], 0.0), 1.0)
+        if self.turn_half:
+            return way * math.pi * (1 - abs(2 * share - 1))
+        return way * math.radians(360 - self.turn_short) * share
 
     def _reach(self, step):
         """(hand, shoulder, hip) travel in picture heights, or None for arm down."""
@@ -215,6 +235,8 @@ class SimPerson:
         kp[:, :2] = pts[P.NOSE]
         for i, xy in pts.items():
             kp[i, :2] = xy
+        for wrist, knuckle in ((P.L_WRIST, P.L_INDEX), (P.R_WRIST, P.R_INDEX)):
+            kp[knuckle, :2] = kp[wrist, :2]
         kp[:, :2] += self.rng.normal(0, self.noise, (33, 2))
         kp[:, 2] = 0.95
         return kp
@@ -248,7 +270,7 @@ class SimPerson:
         if self.back_mistaken:
             turn = abs(turn)
         wide = 0.07 * turn                                # half the shoulder width, as seen
-        pts = {P.NOSE: np.array([cx, hip_y - TORSO - 0.08])}
+        pts = {P.NOSE: np.array([cx - 0.25 * TORSO * math.sin(self.yaw), hip_y - TORSO - 0.08])}
         # Facing the camera, the person's left is at the larger x
         for side, sign, (s, e, w, h, k, a, heel, toe) in (
                 (0, 1, (P.L_SHOULDER, P.L_ELBOW, P.L_WRIST, P.L_HIP, P.L_KNEE, P.L_ANKLE, P.L_HEEL, P.L_TOE)),
@@ -266,3 +288,73 @@ class SimPerson:
 
     def close(self):
         pass
+
+
+def clumsy_helper():
+    """What happens in `--sim --sim-helper`: in front of the person during arm raise, a hand on them during balance."""
+    return [("arm_raise", "cross", 1.5, 2.0), ("balance", "touch", 6.0, 1.5)]
+
+
+class SimPair(SimPerson):
+    """The person with a helper beside them, as the pose model would give them: two bodies in no particular order,
+    and only the helper when they stand in front.
+
+    `events`: (step, what the helper does, seconds after it starts running, for how long). "cross" = stands in front of
+    the person, "touch" = puts a hand on their arm, "away" = steps out of the picture. Each happens once."""
+    APART = 0.36                                   # picture heights between their middles
+
+    def __init__(self, events=(), alike=False, **kw):
+        super().__init__(**kw)
+        self.events, self.happening, self.alike = list(events), None, alike
+        self.friend = SimPerson(noise=self.noise, seed=7, legs_visible=self.legs_visible)
+        self.apart, self.step, self.step_at = self.APART, None, 0.0
+        self.blocked = 0                           # pictures in which the person was hidden
+        self.last = None
+
+    def _event(self, session):
+        step = session.step
+        if session.paused:                         # asked to step aside, so they do
+            self.happening = None
+        if step is not self.step and step.phase == "running":
+            self.step, self.step_at = step, self.t
+        if self.happening and self.t > self.happening[1]:
+            self.happening = None
+        for e in [] if self.happening or session.paused else self.events:
+            if step is self.step and step.name == e[0] and step.phase == "running" and self.t - self.step_at >= e[2]:
+                self.events.remove(e)
+                self.happening = e[1], self.t + e[3]
+                break
+        return self.happening[0] if self.happening else ""
+
+    def read(self, session):
+        frame = super().read(session)
+        frame.bodies, frame.looks = [], []
+        doing = self._event(session)
+        goal = 0.0 if doing == "cross" else self.APART
+        self.apart += float(np.clip(goal - self.apart, -1.0 / FPS, 1.0 / FPS))
+        if frame.kp is None:
+            return frame
+        me, frame.kp = frame.kp, None
+        if self.last is not None and self.last.trouble == "unsure":        # asked who's who: they lift a hand
+            me[P.L_WRIST, :2] = P.shoulder(me) + [0.05, -0.12]
+        self.last = frame
+        x = me[[P.L_SHOULDER, P.R_SHOULDER, P.L_HIP, P.R_HIP], 0].mean()
+        # They stand at the person's left, where nobody reaches or walks. That's the larger x, facing the camera
+        way = -1 if session.space == "large" and session.step.name in ("sit", "stand", "chair_stand", "tug") else 1
+        if session.step.name == "reach":
+            way = -1                               # behind their back
+        kp = self.friend._hide(self.friend._front(0.0, 0.0))
+        kp[:, 0] += x + way * self.apart - 0.89
+        if doing == "touch":
+            kp[P.R_ELBOW, :2] = kp[P.R_SHOULDER, :2] + [-0.08, 0.06]
+            kp[[P.R_WRIST, P.R_INDEX], :2] = me[P.L_ELBOW, :2]
+        mine, theirs = [55.0, 45.0, 20.0, 40.0, 40.0, 18.0], [30.0, -20.0, -30.0, 28.0, -18.0, -28.0]
+        both = [(me, mine), (kp, mine if self.alike else theirs)]
+        if self.apart < 0.1:                       # in front: only the helper can be seen
+            both, self.blocked = both[1:], self.blocked + 1
+        elif doing == "away":
+            both = both[:1]
+        for i in self.rng.permutation(len(both)):
+            frame.bodies.append(both[i][0].round(5))
+            frame.looks.append(both[i][1])
+        return frame

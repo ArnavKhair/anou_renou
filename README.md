@@ -1,7 +1,7 @@
 # Renou Level 1 (a Mac, and a TV if there is one)
 
 Code for Level 1 in `renou-prototyping-approaches-2026-12-05.md`. One full Renou session on a Mac:
-wake word or button → "is someone with you today?" → uncover the camera → sit and stand once → the exercises → results →
+wake word or button → "is someone with you today?" → uncover the camera → with a helper, lift a hand → sit and stand once → the exercises → results →
 cover the camera. Nothing is saved except numbers.
 
 **The TV and Renou are two separate things (27 Dec 2026).** Nothing on the TV can be clicked. Everything is
@@ -15,6 +15,7 @@ Where there's time to read (learning, resting, paused), it also spells out what 
 | More (+) | "Someone's with me"; "More rest" | Answers the first question; 15 more seconds, during a rest | `m` |
 | Finish, set apart from the others | "Finish" | Ends the session and shows results | Esc |
 | (none) | "Foot moved" | For the helper, if there is one, during a balance hold | `b` |
+| (none) | (nothing to say) | If Renou got "assisted" wrong: switches it on or off for this exercise, or during a rest the one before | `h` |
 
 - "Hey Jarvis" starts a session. After that no wake word is needed. More ways to say each command: `ALSO_SAY` in `config.py`.
 - The big button is orange, and so is its label on the TV. A small button that does something now is white with a dark edge; the rest fade into the body. The ring round the big button lights up when it does something, and breathes slowly while Renou waits.
@@ -27,6 +28,19 @@ Where there's time to read (learning, resting, paused), it also spells out what 
 - *Someone's with me:* the helper is asked to stay close for balance, turning and reaching, and can say "foot moved". Balance has all four stances.
 - *Just me:* balance, turning, reaching and marching are done with the chair in reach, nothing mentions a helper, and balance stops after heel to toe.
   Standing on one leg is left out because it needs someone beside you. The result reads "3 of 3" and is only compared with other times on your own.
+
+**With a helper, Renou follows only the person (27 Dec 2026).** Each has a tracker of their own (`second.py`), and `follow.py` decides who's who.
+- **On the TV:** the person's skeleton is white. The helper's is thinner and gray: it's only used to see where they are and whether they help.
+- **Lift a hand.** After the camera is uncovered, the person holds one hand up for a second. Renou follows them for the rest of the session. If lifting a hand is hard,
+  the helper steps out of the picture for 3 seconds instead.
+- **How it keeps hold of them:** where they just were, and the colour of their clothes (six numbers, kept in memory for the session). When it isn't sure, it measures nobody rather than guess.
+- **In the way:** if the helper is in front for half a second during an exercise, Renou pauses, asks them to step to one side, and carries on by itself once it can see.
+  Balance, turning and reaching repeat only the stance, turn or try that was interrupted; the others start again without the explanation. After 2 restarts of the same exercise it carries on and gives the result low confidence.
+- **Lost track** (say both left the picture and they're dressed alike): it asks the person to lift a hand again.
+- **Assisted:** Renou decides this by itself from the two skeletons; nobody has to say anything. An exercise is marked when, for half a second, the helper's hand is on the person or the person's hand is on
+  the helper. If a hand is out of sight, behind someone's back or inside the other's hand, its place is worked out and it takes a full second. A ring on the TV shows where. Starting again doesn't undo a mark; `h` does.
+  Renou says so at the end of the exercise, and the results show "(assisted)". Assisted results are only compared with other assisted ones. The cut-offs under "Sources" are for people doing it by themselves.
+- **Where the helper stands:** to one side, never between the person and Renou; just behind the person for reaching; on the far side for the short walk.
 
 **How Renou talks.** Every spoken line, and nearly every caption, is in `lines.py`, in plain English, with a helper and an on-your-own version where they differ.
 Change the words there, then run `python setup_models.py` once to record the new ones. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M),
@@ -45,6 +59,8 @@ nothing important is near the edges, where some TVs cut the picture off.
 - The windows' colour says what's happening from across the room: white = listen, dark = go, mid gray = rest, brown-gray = paused.
 - The dial's outer ring is time. Inside it is what's being measured: how far up you've stood, each arm's angle, sway, turn, reach, distance walked.
 - 15 seconds of rest between exercises. The big button starts sooner; "More rest" adds 15 seconds.
+  The camera picture stays up, but Renou stops tracking the body, so there's no skeleton until the next exercise.
+  With a helper it still takes a look about 3 times a second, only to keep up with who's who.
 - Captions follow the voice one sentence at a time. Soft sounds mark each stand, each full balance hold and each finished exercise.
 - Results show a small trend line once there's an earlier session measured the same way.
 
@@ -80,7 +96,7 @@ python app.py --participant P01 --height-cm 165
 **Or double-click `Start Renou.command`.** It does the same through Terminal, with the results saved under `guest`. Use it if Renou can't open the camera:
 macOS gives camera access to the app that starts Renou, and some apps, such as code editors, can't ask for it.
 
-No camera or mic needed: `python app.py --sim`. That shows a simulated person, not you. All the keys are listed in the next section.
+No camera or mic needed: `python app.py --sim`. Add `--sim-helper` for a helper who gets in the way during arm raise and lends a hand during balance. That shows a simulated person, not you. All the keys are listed in the next section.
 
 If `.venv` is missing or broken, follow the full setup below.
 
@@ -125,7 +141,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
   It's fine if the walk goes out of the picture. The person turns to face the camera for balance and the step test.
 
 **Both**
-- With a helper: they stand beside the person for balance, turning, reaching and the short walk, and say "foot moved" (or press `b`) during balance
+- With a helper: they stand to one side of the person, never in front (just behind for reaching, on the far side for the walk). Clothes of a clearly different colour help Renou tell them apart. They say "foot moved" (or press `b`) during balance
   if one does. On your own: the chair goes right beside you, within reach. For user tests, have someone in the room either way. With the feet out of view, Renou can miss that.
 - **Camera:** the Mac's built-in camera is the default.
 - **Shutter:** a sticky note or a slide-on webcam cover over the built-in camera.
@@ -140,16 +156,18 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | `app.py` | Session state machine, main loop, `--sim`, `--record`, `--replay` |
 | `pose_source.py` | Camera + MediaPipe Pose Landmarker: the most accurate model on the Mac's graphics chip, or a smaller one if that won't run. Brightness for the shutter. Swap for depth in Level 2/3 |
 | `steady.py` | Keeps the tracked body from jumping about: puts swapped left and right limbs back, ignores jumps no body could make, keeps limbs their real length, bridges short gaps, then smooths |
+| `second.py` | With a helper: finds them, by painting the first person out of the picture and looking again |
+| `follow.py` | With a helper: which body is the person's, whether the helper is in the way, and whether they're giving a hand |
 | `lines.py` | Everything Renou says |
 | `pose.py` | Keypoint helpers (torso length, facing, arm angle, what's in view) |
-| `calibrate.py` | Sitting and standing once, plus facing Renou in a large space |
+| `calibrate.py` | Lifting a hand, if there's a helper. Sitting and standing once, plus facing Renou in a large space |
 | `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `step_test.py` also has the dual-task march, off by default |
 | `voice.py` | Renou's voice: Kokoro, or the Mac's own voice if it isn't downloaded; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
 | `screen.py` | Decides what the TV says and shows, and which commands work right now, as plain data |
 | `web.py` | Sends that and the camera picture to the TV page, and only the words to Renou's buttons. This computer only, at a secret address that changes every run |
 | `web/` | The TV: `index.html`, `page.js`, `style.css`, `dial.js` for the dial and `figure.js` for the coach. Renou and the room: `room.html`, `room.js`, `room.css`. Shared: `link.js`, `renou.css`, `brand.css`. `FEED_MODE` in config: `video`, or `skeleton`/`silhouette` for a drawn figure |
 | `overlay.py` | The old window (`--plain`) and the camera check |
-| `results.py` | Saves numbers to `results/<participant>.jsonl`, compares with the last session measured the same way |
+| `results.py` | Saves numbers to `results/<participant>.jsonl`, compares with the last session measured the same way. Saved after every exercise, so stopping halfway keeps the ones that are done |
 | `chair_check.py` | Optional YOLO chair check; runs only if `pip install ultralytics` |
 | `sim.py` | Simulated person for `--sim` and the tests |
 | `config.py` | All thresholds, camera index, wake word, exercise list |
@@ -167,6 +185,8 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 - **Balance:** a hold starts after 1 s of stillness. It breaks if the hips shift more than 0.25 torso or the shoulders more than 0.4 for at least 0.2 s, or the helper presses `b`. The next stance only follows a full 10 s.
   *With feet in view:* also breaks if a standing ankle moves more than 0.17 torso or a lifted foot comes down.
 - **Turn on the spot:** one circle each way, timed from the shoulders turning away, reversing and coming back. No cut-off.
+  It counts from the moment Renou asks for it, so setting off before "Go!" is fine. It ends when they face Renou again, or stop within about 60 degrees of it for a second.
+  Which way the nose points side on tells a full circle from going halfway and coming back, which isn't timed.
 - **Reach forward:** furthest the hand gets past its starting point; 3 tries, mean of the last 2. If the hips move forward more than 0.35 torso it was probably a step, and that try is repeated. 15 cm or less is flagged [2], only when a height was given.
 - **Step test:** one side-to-side swing of the trunk = 1 right step, shown as "about". *With knees in view:* the right knee passing halfway between standing knee and hip, then dropping halfway back = 1 step.
 
@@ -184,20 +204,29 @@ touched down, and how high the knees go in the step test. Anyone rocking side to
 
 ## Re-testing without redoing the exercises
 
-`python app.py --participant P01 --record runs/p01-try1.jsonl` saves keypoints only (no images)
-plus when Renou was talking. `python app.py --replay runs/p01-try1.jsonl` re-runs the logic on it, so you can
+`python app.py --participant P01 --record runs/p01-try1.jsonl` saves keypoints only (no images),
+with a helper also theirs and the average colour of what each is wearing, plus when Renou was talking. `python app.py --replay runs/p01-try1.jsonl` re-runs the logic on it, so you can
 change thresholds and compare. Keep a hand count next to each recording. This replaces the "test clips" idea
 in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 29 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) and 32 logic tests with the simulated person: full sessions in both spaces, with and
-without legs in view; every exercise against a known truth; balance breaks; a step during reaching; a turn that can't be
+`python -m pytest tests -q` runs 29 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`) and 55 logic tests with the simulated person: full sessions in both spaces, with and
+without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
 (10 trials per exercise against a stopwatch or hand count, wake word 17/20) are still to do.
 
 ## Known gaps
+
+- **Following the right person hasn't been tried with two real people.** It was checked with a simulated pair, and with the real pose model on two photos moved
+  about in front of each other: over eight scenes the helper was never measured, dressed alike or not. With one walking up to the other, both were seen in every picture. The thresholds under "With a helper" in `config.py` are first guesses.
+- **"Assisted" is a first guess that needs real trials.** On photos of real people swayed like video, it found a helper holding someone's hand, and marked none of seven scenes of people standing close without helping.
+  It missed two: a hug, where the pose model sees one body, and a close-up without hips, which set-up wouldn't accept. The picture is flat, so a hand held close in front of someone, ready to catch them, can count as touching.
+  Record the first sessions with a helper (`--record`), so the `TOUCH` settings can be tuned on them, and correct mistakes with `h`.
+- Only one helper. A third person in the picture can confuse it.
+- With a helper, each picture takes about 25 to 30 ms, measured without the camera, so there's little time to spare at 30 a second. It leaves about as much memory behind as for one person, because the picture is made smaller first.
+- With very heavy camera jitter (about ten times what the real tracker showed), standing still can be counted as steps.
 
 - **Not tried on a real TV yet**, including `--tv` opening the two windows on the right displays. If the TV window opens on the Mac,
   drag it across and press `f`.

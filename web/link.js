@@ -14,7 +14,7 @@ function mark(key) {
   return svg;
 }
 
-const KEYS = { " ": "space", s: "skip", b: "foot", m: "more", Escape: "end", q: "quit" };
+const KEYS = { " ": "space", s: "skip", b: "foot", h: "helped", m: "more", Escape: "end", q: "quit" };
 addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   if (e.key === "f") { document.fullscreenElement ? document.exitFullscreen() : ($("tv") || document.documentElement).requestFullscreen(); return; }

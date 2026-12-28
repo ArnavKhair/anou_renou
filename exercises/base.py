@@ -65,6 +65,7 @@ class Evidence:
 
     def __init__(self):
         self.frames = self.joints = self.legs = 0
+        self.blocked = False       # the helper kept getting in the way, and it went on regardless
 
     def add(self, joints, legs):
         self.frames += 1
@@ -92,6 +93,9 @@ class Evidence:
         elif steady_helps and self.share("joints") >= C.STEADY_SHARE:
             level += 1
             why.append("steady tracking")
+        if self.blocked:
+            level = 0
+            why.append("the helper was in the way at times")
         return {"method": "full_body" if self.full_body else "upper_body",
                 "confidence": LEVELS[min(max(level, 0), 2)], "why": ", ".join(why)}
 
@@ -103,6 +107,8 @@ class Exercise(Step):
     intro = ""                     # or one version with a helper and one without, see lines.py
     not_ready = ""                 # spoken if the start position isn't reached
     go = L.GO                      # None = run() handles its own starts
+    may_leave = False              # walking out of the picture is part of it
+    arms_out = False               # it puts the arms out, so an arm near the helper isn't holding on
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -113,6 +119,15 @@ class Exercise(Step):
         self._ready_since = None
         self._waiting_since = None
         self.evidence = Evidence()
+        self.assisted = False      # the helper gave a hand; the session keeps track of it
+
+    def once_more(self):
+        """From the top again, without explaining it all again."""
+        self.intro = self.hud.caption = L.AGAIN
+
+    def redo(self):
+        """Go back over just the part the helper got in the way of. False = there's no such part: start again."""
+        return False
 
     def update(self, frame, speaking):
         if self.phase == "intro":
@@ -140,9 +155,9 @@ class Exercise(Step):
             self._waiting_since = frame.t
         if not self.in_position(frame.kp):
             self._ready_since = None
-            self.hud.hint = self.not_ready
+            self.hud.hint = L.TROUBLE_NOW.get(frame.trouble, self.not_ready)
             if frame.t - self._waiting_since > C.REPROMPT_S:
-                self.say(self.not_ready)
+                self.say(L.TROUBLE.get(frame.trouble, self.not_ready))
                 self._waiting_since = frame.t
             return
         if self._ready_since is None:
@@ -171,6 +186,8 @@ class Exercise(Step):
     def finish(self, result, line):
         self.result = {**result, **self.evidence.judge(self.trust, self.steady_helps)}
         self.say(line)
+        if self.assisted:
+            self.say(L.ASSISTED)
         self.hud.caption, self.hud.hint = line, ""
         self.hud.progress = self.hud.guide_y = None
         self.hud.clock = ""

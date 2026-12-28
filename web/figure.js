@@ -145,6 +145,7 @@ const STANCE = [
 function demo(name, t, stage = 0) {
   const hold = (t % 6), up = ease(hold / 1.6) * ease((5.4 - hold) / 1.6);
   switch (name) {
+    case "meet": return { j: body({ raise: [8 + 160 * ease((t % 5 - .5) / 1.2) * ease((4.8 - t % 5) / .8), 8] }), yaw: 0, tall: 1 };
     case "sit": return { j: sitStand(1 - ease((t % 5 - .6) / 1.7), "down"), yaw: .85, chair: 1 };
     case "stand": return { j: sitStand(ease((t % 5 - .6) / 1.7), "down"), yaw: .85, chair: 1 };
     case "chair_stand": return { j: sitStand(upDown(t, 3.2)), yaw: .95, chair: 1 };
@@ -179,7 +180,7 @@ function demo(name, t, stage = 0) {
 
 function drawDemo(g, w, h, name, t, stage, tones, shade, small) {
   wear(tones);
-  const d = demo(name, t, stage), pad = name === "arm_raise" ? 1.27 : 1.1;
+  const d = demo(name, t, stage), pad = name === "arm_raise" || d.tall ? 1.27 : 1.1;
   const u = Math.min(h * (small ? .88 : .8) / pad, d.wide ? w / 2.15 : w / (name === "reach" ? 1.05 : .92));
   const floor = h * .93, cx = d.wide ? w / 2 - .5 * u : w / 2 + (d.chair ? .07 * u : name === "reach" ? -.12 * u : 0);
   const tilt = name === "balance" ? .34 : .15;            // seen from slightly above

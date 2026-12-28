@@ -9,6 +9,7 @@ from .base import Exercise
 class ArmRaise(Exercise):
     name, title = "arm_raise", "Arm raise"
     steady_helps = True
+    arms_out = True
     intro = L.ARMS
     not_ready = L.ARMS_READY
 

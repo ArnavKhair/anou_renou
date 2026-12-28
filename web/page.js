@@ -44,15 +44,15 @@ function refit(scene) {
   el.style.width = Math.ceil(words.getBoundingClientRect().width + parseFloat(pad.paddingLeft) + parseFloat(pad.paddingRight) + 1) + "px";
 }
 const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: () => "Paused" };
-const BY = alone => alone ? "Chair within reach" : "Helper beside you";
+const BY = alone => alone ? "Chair within reach" : "Helper to one side";
 const FACTS = alone => ({
   chair_stand: ["30 seconds", "In your chair", "As many as you can"], five_stand: ["Five times", "In your chair", "As fast as feels safe"],
   tug: ["One time", BY(alone), "Your normal pace"], arm_raise: ["One time", "Sitting or standing"],
   balance: [alone ? "Three ways to stand" : "Four ways to stand", "10 seconds each", BY(alone)], turn: ["Once each way", BY(alone), "No hurry"],
-  reach: ["Three tries", BY(alone), "Feet stay still"], step_test: ["2 minutes", "Rest any time", "Hold on if needed"],
+  reach: ["Three tries", alone ? BY(alone) : "Helper behind you", "Feet stay still"], step_test: ["2 minutes", "Rest any time", "Hold on if needed"],
   dual_task: ["Twice, 30 seconds each", "Your own pace"] });
 for (const cap of document.querySelectorAll("#who .cap")) cap.append(mark(cap.classList.contains("space") ? "space" : "more"));
-const SAME = { go: 1, done: 1 };
+const SAME = { go: 1, done: 1 }, HELPERS = ["foot"];      // said by the helper; there's no button for it
 
 function words(s) {
   const p = before, scene = s.scene;
@@ -64,7 +64,7 @@ function words(s) {
   let caption = s.caption;
   if (scene === "idle") caption = s.wake ? `Say “${s.wake}”` : "Press the button";
   if (scene === "setup" && s.hint) caption = s.hint;        // one thing at a time: what to fix, or "hold still"
-  if (scene === "paused") caption = s.why_paused === "covered" ? "Uncover the camera to start this part again." : "Take your time. We’ll start this part again.";
+  if (scene === "paused" && s.why_paused !== "helper") caption = s.why_paused === "covered" ? "Uncover the camera to start this part again." : "Take your time. We’ll start this part again.";
   // Not twice: "Ready?" is in the dial, and "Is someone with you?" is the title
   if (scene === "ready" || scene === "who" && s.button) caption = "";
   put($("hint"), scene === "idle" ? "A few gentle movements, to see how you’re doing." : scene === "go" ? s.hint : "");
@@ -91,12 +91,12 @@ function words(s) {
   $("about").hidden = !(s.about && big && !word);
 
   const facts = scene === "learn" ? FACTS(s.alone)[s.step] || [] : [];
-  if (facts.join() !== p.facts) $("facts").replaceChildren(...facts.map(f => make("li", f === BY(s.alone) ? "loud" : "", f)));
+  if (facts.join() !== p.facts) $("facts").replaceChildren(...facts.map(f => make("li", f === BY(s.alone) || f.startsWith("Helper") ? "loud" : "", f)));
 
   // What can be done now: marks only, the same as on Renou's buttons. Where there's time to read, what to say is spelled out
-  const ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake]);
+  const ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake, s.assisted]);
   if (ways !== p.ways) {
-    const pressable = [s.button, ...s.small].filter(b => b && b[1] !== "foot" && !(scene === "who" && b[1] !== "end"));    // the two answers are on the cards
+    const pressable = [s.button, ...s.small].filter(b => b && !HELPERS.includes(b[1]) && !(scene === "who" && b[1] !== "end"));    // the two answers are on the cards
     const quoted = (scene === "who" && s.button ? [s.button, s.small[0]] : pressable).map(b => `“${b[0]}”`), named = scene === "idle" || scene === "results";
     put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : s.commanding && ["who", "uncover", "learn", "paused", "rest"].includes(scene) ? "Say " + quoted.join(", ").replace(/, ([^,]*)$/, " or $1") : "");
     $("ways").className = named ? "named" : "";
@@ -106,7 +106,8 @@ function words(s) {
       li.append(cap); named ? li.append(scene === "idle" ? "on Renou" : label) : li.setAttribute("aria-label", label);
       return li;
     }));
-    put($("helper"), s.commanding && s.small.some(b => b[1] === "foot") ? "Helper: say “Foot moved”" : "");
+    const theirs = s.commanding ? s.small.filter(b => HELPERS.includes(b[1])).map(b => `“${b[0]}”`) : [];
+    put($("helper"), [s.assisted ? "Assisted" : "", theirs.length ? "Helper: say " + theirs.join(" or ") : ""].filter(Boolean).join(". "));
   }
   if (put($("caption"), caption) || scene !== p.scene || ways !== p.ways) { refit(scene); if (caption !== p.caption) replay($("caption"), "new"); }
   const rows = JSON.stringify(s.rows || []);
@@ -166,7 +167,7 @@ const BONES = [[11, 12], [23, 24], [11, 13], [13, 15], [12, 14], [14, 16], [11, 
 
 // The camera sees far more than the person, so show the part they're in, full height. It follows them only when
 // they really move: a picture that sways would be no help for balancing.
-let panX = null, shown = [];
+let panX = null, shown = [], theirs = [], held = 0, holdAt = null;
 function pan(s, k, w) {
   const xs = [11, 12, 15, 16, 23, 24].map(i => s.kp?.[i]).filter(seen).map(p => s.mirror ? s.aspect - p[0] : p[0]);
   if (xs.length) { const to = (Math.min(...xs) + Math.max(...xs)) / 2; if (panX === null) panX = to; if (Math.abs(to - panX) > .06) panX += (to - panX) * (1 - Math.exp(-tick / .7)); }
@@ -181,20 +182,37 @@ function drawView(s) {
   if (s.mirror) { g.translate(2 * ox + k * s.aspect, 0); g.scale(-1, 1); }
   g.drawImage(picture, ox, 0, k * s.aspect, k);
   g.restore();
-  if (!s.kp) { shown = []; return; }
-  const at = p => [ox + flip(p[0]) * k, p[1] * k], T = torso(s.kp) * k || 100;
+  const at = p => [ox + flip(p[0]) * k, p[1] * k];
+  // The helper's is thinner and gray: Renou sees them, but it's the white one that's measured
+  theirs = s.other ? skeleton(g, at, s.other, theirs, k, "#b0a59e", .75) : [];
+  shown = s.kp ? skeleton(g, at, s.kp, shown, k, "#ffffff", 1) : [];
+  drawHold(g, s, at, (torso(s.kp || s.other || []) || .2) * k);
+  if (!s.kp) return;
   makeWay(s, at);
-  // Each joint fades in and out rather than popping
-  s.kp.forEach((p, i) => { shown[i] = clamp((shown[i] || 0) + (seen(p) ? 1 : -1) * tick / .18); });
-  g.lineCap = "round";
-  for (const [colour, wide] of [["#3f3734", .06], ["#ffffff", .03]]) {
-    g.strokeStyle = colour; g.lineWidth = Math.max(T * wide, 2);
-    for (const [a, b] of BONES) if (shown[a] && shown[b]) { g.globalAlpha = Math.min(shown[a], shown[b]); g.beginPath(); g.moveTo(...at(s.kp[a])); g.lineTo(...at(s.kp[b])); g.stroke(); }
-  }
-  g.fillStyle = "#ffffff";
-  for (const i of new Set(BONES.flat())) if (shown[i]) { g.globalAlpha = shown[i]; g.beginPath(); g.arc(...at(s.kp[i]), Math.max(T * .035, 3), 0, 7); g.fill(); }
-  g.globalAlpha = 1;
   if (s.guide_y != null) kneeLine(g, w, s.guide_y * k);
+}
+function skeleton(g, at, kp, shown, k, colour, wide) {
+  const T = (torso(kp) * k || 100) * wide;
+  // Each joint fades in and out rather than popping
+  shown = kp.map((p, i) => clamp((shown[i] || 0) + (seen(p) ? 1 : -1) * tick / .18));
+  g.lineCap = "round";
+  for (const [ink, w] of [["#3f3734", .06], [colour, .03]]) {
+    g.strokeStyle = ink; g.lineWidth = Math.max(T * w, 2);
+    for (const [a, b] of BONES) if (shown[a] && shown[b]) { g.globalAlpha = Math.min(shown[a], shown[b]); g.beginPath(); g.moveTo(...at(kp[a])); g.lineTo(...at(kp[b])); g.stroke(); }
+  }
+  g.fillStyle = colour;
+  for (const i of new Set(BONES.flat())) if (shown[i]) { g.globalAlpha = shown[i]; g.beginPath(); g.arc(...at(kp[i]), Math.max(T * .035, 3), 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  return shown;
+}
+// A ring where one of them is holding on to the other: this is what makes the exercise "assisted"
+function drawHold(g, s, at, T) {
+  if (s.touch) holdAt = s.touch;
+  held = clamp(held + (s.touch ? 1 : -1) * tick / .25);
+  if (!held || !holdAt) return;
+  g.globalAlpha = held;
+  for (const [ink, wide] of [["#3f3734", .07], ["#70d3e4", .035]]) { g.strokeStyle = ink; g.lineWidth = Math.max(T * wide, 3); g.beginPath(); g.arc(...at(holdAt), T * .2, 0, 7); g.stroke(); }
+  g.globalAlpha = 1;
 }
 // The window that says which exercise it is gets out of the way when a head or a hand is behind it
 let hidden = 0;
@@ -226,7 +244,7 @@ function suitButtons() {
   const light = (LIGHT + .05) / (behind + .05), dark = (behind + .05) / (DARK + .05), now = box.classList.contains("light");
   if (now ? dark > light * 1.3 : light > dark * 1.3) box.classList.toggle("light", !now);
 }
-const torso = kp => Math.hypot((kp[11][0] + kp[12][0] - kp[23][0] - kp[24][0]) / 2, (kp[11][1] + kp[12][1] - kp[23][1] - kp[24][1]) / 2);
+const torso = kp => kp.length && Math.hypot((kp[11][0] + kp[12][0] - kp[23][0] - kp[24][0]) / 2, (kp[11][1] + kp[12][1] - kp[23][1] - kp[24][1]) / 2);
 function kneeLine(g, w, y) {
   g.strokeStyle = "#ffffff"; g.lineWidth = 3; g.setLineDash([14, 14]); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]);
 }
@@ -245,8 +263,14 @@ function drawBody(g, w, h, s, flip) {
   // Legs out of view: carry the body on past the bottom edge, as a picture cropped at the hips would
   if (!legs) j.K = j.H.map(p => p && [p[0], view.low + j.torso, 0]);
   makeWay(s, p => at([flip(p[0]), p[1]]));
+  const o = s.other && fromJoints(s.other.map(p => [flip(p[0]), p[1], p[2]]), s.mirror);
+  if (o) {
+    if (!(o.K[0] || o.K[1])) o.K = o.H.map(p => p && [p[0], view.low + o.torso, 0]);
+    wear(FRIEND); paint(g, o, at, o.torso * k / .30);
+  }
   wear(PERSON);
   paint(g, j, at, j.torso * k / .30);
+  drawHold(g, s, p => at([flip(p[0]), p[1]]), j.torso * k);
   if (s.guide_y != null) kneeLine(g, w, at([0, s.guide_y])[1]);
 }
 

@@ -10,6 +10,7 @@ from .chair_stand import ChairExercise
 class TimedUpAndGo(ChairExercise):
     name, title = "tug", "Short walk"
     intro = L.TUG
+    may_leave = True
 
     def __init__(self, cal):
         super().__init__(cal)

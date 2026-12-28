@@ -209,7 +209,7 @@ def test_nothing_on_the_tv_can_be_clicked():
 
 
 def test_every_word_on_the_tv_is_a_command_and_a_button():
-    """Whatever the TV offers can be said, and all but "Foot moved" has a button on Renou."""
+    """Whatever the TV offers can be said, and all but the helper's own has a button on Renou."""
     room = (PAGES / "room.html").read_text()
     printed = dict(re.findall(r'data-key="(\w+)" aria-label="([^"]+)"', room))
     offered = set()
@@ -400,3 +400,4 @@ def test_hearing_commands(tmp_path):
     assert hear("Just me") == ["just me"] and hear("Someone's with me") == ["someone's with me"]
     assert hear("No") == ["no"] and hear("Yes") == ["yes"]
     assert hear("We could skip lunch today") == [] and hear("Did you finish your tea?") == []
+    assert hear("I helped her with the shopping") == []

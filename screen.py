@@ -4,7 +4,7 @@ import config as C
 import exercises
 import lines as L
 
-SETUP = ("sit", "stand", "face")
+SETUP = ("meet", "sit", "stand", "face")
 
 
 def scene(session, speaking):
@@ -59,6 +59,8 @@ def caption(session, name, saying):
         return ""
     if name == "place":                        # the talking is over: either fix something or hold on
         return step.hud.hint or L.STAY
+    if name == "paused" and session.paused == "helper":
+        return L.TROUBLE_NOW[session.trouble]
     if name == "ready":
         return "Ready?"
     if name == "go" and step.hud.caption == step.intro:      # the first instant, before the exercise has its say
@@ -69,7 +71,7 @@ def caption(session, name, saying):
 def buttons(session, name):
     """What can be done right now: (Renou's big button, the rest), each [label, key].
     The label is what's written on the TV, what to say out loud, and, for the small ones, what's
-    printed on the button. "Foot moved" has no button: the helper is beside the person, not at Renou."""
+    printed on the button. "Foot moved" has none: the helper is beside the person, not at Renou."""
     small = []
     if name == "idle":
         return ["Start", "space"], small
@@ -101,6 +103,10 @@ def commands(session, speaking):
             for phrase in (label.lower(), *C.ALSO_SAY[label])}
 
 
+def joints(kp):
+    return None if kp is None else [[round(float(v), 4) for v in p] for p in kp]
+
+
 def state(frame, session, voice, sim=False, listening=False, commanding=False, last=(0, "", "")):
     """`listening`: the wake word works. `commanding`: spoken commands work.
     `last`: (how many so far, key, words) for the last button or command, so the screens can react."""
@@ -109,19 +115,22 @@ def state(frame, session, voice, sim=False, listening=False, commanding=False, l
     name, step, hud = scene(session, speaking), session.step, session.step.hud
     big, small = buttons(session, name)
     hint = hud.hint
-    showing = session.in_exercise and not frame.covered
+    # Until they've met, Renou doesn't know whose body it would be drawing
+    showing = session.in_exercise and not frame.covered and step.name != "meet"
     out = {
         "scene": name, "step": step.name, "title": step.title,
         "t": frame.t, "sim": sim, "listening": listening, "speaking": speaking,
         "covered": bool(frame.covered), "why_paused": session.paused,
         "caption": caption(session, name, saying), "alone": session.cal.alone,
+        "assisted": bool(getattr(step, "assisted", False)),
         "hint": "" if name == "place" or hud.clock else hint,
         "big": hud.big, "unit": hud.unit, "about": hud.about, "clock": hud.clock,
         "progress": hud.progress, "live": hud.live, "legs": hud.legs,
         "guide_y": hud.guide_y, "rail": rail(session),
         "button": big, "small": small, "commanding": commanding, "last": last,
         "mirror": C.MIRROR, "aspect": round(frame.aspect, 4),
-        "kp": [[round(float(v), 4) for v in p] for p in frame.kp] if showing and frame.kp is not None else None,
+        "kp": joints(frame.kp) if showing else None, "other": joints(frame.other) if showing else None,
+        "touch": [round(float(v), 4) for v in frame.touch] if showing and frame.touch else None,
     }
     if name == "rest":
         out["next"] = step.upcoming.name
