@@ -167,8 +167,8 @@ FOOT_LIFTED = 0.17             # [GUESS] ankle height difference that counts as 
 FOOT_DOWN = 0.085              # [GUESS] below this the lifted foot has come down
 BALANCE_LOST_S = 1.0           # [GUESS] can't see the person: restart the stance, don't fail it
 
-# ---- 2-minute step test --------------------------------------------------
-STEP_S = 120.0                 # [README]
+# ---- 1-minute step test --------------------------------------------------
+STEP_S = 60.0                  # the clinical test is 2 minutes, which was too long for people here, so its norms don't apply
 KNEE_UP_AT = 0.50              # [README] halfway between standing knee and hip
 KNEE_DOWN_AT = 0.25            # [README] halfway back down
 # Knees out of view: count side-to-side trunk sway instead

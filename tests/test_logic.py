@@ -296,6 +296,16 @@ def test_only_like_is_compared_with_like(tmp_path):
     assert R.rows(by_sway, R.last_results("P01", tmp_path))[0][2] == "same as last time"
 
 
+def test_a_one_minute_march_is_not_compared_with_two():
+    _, voice, out = run_sim(SimPerson(legs_visible=False), ["step_test"])
+    new = out["step_test"]
+    assert new["seconds"] == C.STEP_S == 60
+    old = {"steps": 100, "method": new["method"]}              # saved when it was always 2 minutes
+    assert R.rows(out, R.remember({}, {"step_test": old}))[0][2] == ""
+    assert R.rows(out, R.remember({}, out))[0][2] == "same as last time"
+    assert not any("two minutes" in text for _, text in voice.said)
+
+
 def test_alone_leaves_out_one_leg_and_the_helper():
     said = []
     for space in ("small", "large"):

@@ -38,10 +38,12 @@ def save(participant, results, folder=None, session=None):
 
 def kind(r):
     """Only like is compared with like: how it was measured, whether the helper gave a hand or they held on to the
-    chair, and for balance how many stances there were."""
+    chair, for balance how many stances there were, and for the march how long it was."""
     parts = [r.get("method", "full_body")]         # older files: legs were required
     if r.get("stances", 4) != 4:
         parts.append(f"{r['stances']} stances")
+    if "steps" in r and r.get("seconds", 120) != 120:              # older files: always 2 minutes
+        parts.append(f"{r['seconds']:g} s")
     if r.get("held"):
         parts.append("holding on")
     if r.get("assisted"):
@@ -108,7 +110,7 @@ def _pair(r, show):
 
 LABELS = {"chair_stand": "Stand and sit", "five_stand": "Five quick stands", "tug": "Short walk",
           "arm_raise": "Arm raise", "balance": "Balance", "turn": "Turn on the spot", "reach": "Reach forward",
-          "step_test": "Steps in 2 minutes", "dual_task": "March and count",
+          "step_test": "Steps in 1 minute", "dual_task": "March and count",
           "easy_stand": "Easy stands", "heel_raise": "Heel raises", "side_step": "Side steps",
           "back_step": "Steps back", "short_march": "Easy march"}
 

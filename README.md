@@ -35,7 +35,7 @@ so the same person can take the gentler one on a bad day.
 | | Exercises, in order | How long, with rests (simulated) |
 |---|---|---|
 | **Supported:** "With my chair" | arm raise sitting down, 5 easy stands pushing up with the hands, 10 heel raises, balance (3 stances), 10 side steps, 45-second march. Everything standing is done with one hand on the chair | about 8 minutes |
-| **Confident:** "Without it" | arm raise, 30-second chair stand, 10 heel raises, balance, 10 side steps, 10 steps back, turn on the spot, 2-minute march. The chair stays in reach | about 11 minutes |
+| **Confident:** "Without it" | arm raise, 30-second chair stand, 10 heel raises, balance, 10 side steps, 10 steps back, turn on the spot, 1-minute march. The chair stays in reach | about 10 minutes |
 | **Check-up:** `--checkup` | the full set of tests, in the table further down, every few weeks. It doesn't ask about the chair | |
 
 - Heel raises, steps and easy stands have a set number and no clock. There's nothing to beat, and stopping early is fine: after 20 quiet seconds Renou says "Let's leave it there."
@@ -45,7 +45,7 @@ so the same person can take the gentler one on a bad day.
 
 **Without a chair, for testing only (28 Dec 2026).** `--no-chair` is for trying Renou out where there's no chair:
 `python app.py --no-chair`, or `"./Start Renou.command" --no-chair` from Terminal. Everything is done standing: arm raise, 10 heel raises, balance, 10 side steps, 10 steps back, turn on the spot,
-reach forward and the 2-minute march. Set-up is only standing still, facing Renou. It doesn't ask about holding on, and never mentions a chair.
+reach forward and the 1-minute march. Set-up is only standing still, facing Renou. It doesn't ask about holding on, and never mentions a chair.
 The chair stand, five quick stands, easy stands, short walk and easy march are left out, because they need one. The list is `NO_CHAIR` in `config.py`.
 It isn't a session for older adults: there's nothing to hold on to.
 
@@ -220,7 +220,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
   It counts from the moment Renou asks for it, so setting off before "Go!" is fine. It ends when they face Renou again, or stop within about 60 degrees of it for a second.
   Which way the nose points side on tells a full circle from going halfway and coming back, which isn't timed.
 - **Reach forward:** furthest the hand gets past its starting point; 3 tries, mean of the last 2. If the hips move forward more than 0.35 torso it was probably a step, and that try is repeated. 15 cm or less is flagged [2], only when a height was given.
-- **Step test:** one side-to-side swing of the trunk = 1 right step, shown as "about". *With knees in view:* the right knee passing halfway between standing knee and hip, then dropping halfway back = 1 step.
+- **Step test:** 1 minute (`STEP_S`). The clinical version is 2, so its norms don't apply, and counts are never compared with earlier 2-minute ones. One side-to-side swing of the trunk = 1 right step, shown as "about". *With knees in view:* the right knee passing halfway between standing knee and hip, then dropping halfway back = 1 step.
 
 ## Confidence
 
@@ -244,7 +244,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 35 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), 13 of the session without a chair (`test_no_chair.py`), and 55 logic tests with the simulated person: full sessions in both spaces, with and
+`python -m pytest tests -q` runs 35 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), 13 of the session without a chair (`test_no_chair.py`), and 56 logic tests with the simulated person: full sessions in both spaces, with and
 without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests

@@ -234,18 +234,18 @@ REACH_STOPPED = "Let's leave that one there. You can relax."
 STEPS = {
     HELPER: ("Let's go for a march, right where you are. Stand facing me. "
              "When I say go, lift your knees one after the other, about halfway to your hips. "
-             "We'll keep going for two minutes. Slow down, rest or hold on to something any time you like."),
+             "We'll keep going for one minute. Slow down, rest or hold on to something any time you like."),
     ALONE: ("Let's go for a march, right where you are. Stand facing me, with your chair in reach. "
             "When I say go, lift your knees one after the other, about halfway to your hips. "
-            "We'll keep going for two minutes. Slow down, rest or hold on any time you like."),
+            "We'll keep going for one minute. Slow down, rest or hold on any time you like."),
     NO_CHAIR: ("Let's go for a march, right where you are. Stand facing me. "
                "When I say go, lift your knees one after the other, about halfway to your hips. "
-               "We'll keep going for two minutes. Slow down or rest any time you like.")}
+               "We'll keep going for one minute. Slow down or rest any time you like.")}
 MARCH = ("Let's finish with an easy march. Stand facing me, beside your chair, with one hand on its back. "
          "When I say go, lift your knees one after the other, as high as feels comfortable. "
          "We'll go for less than a minute, and you can stop any time you like.")
 STEPS_NOW, STEPS_LINE = "March on the spot, knees up", "March on the spot, knees up to the line"
-STEPS_CHEERS = {90: "You're doing really well.", 60: "That's halfway. Nice rhythm.", 30: "Thirty seconds to go.",
+STEPS_CHEERS = {30: "Thirty seconds to go. Nice rhythm.",
                 10: "Nearly there. Ten more seconds."}      # seconds left: what to say
 
 

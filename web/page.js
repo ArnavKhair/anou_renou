@@ -50,7 +50,7 @@ const FACTS = (alone, hold, chair) => ({
   chair_stand: ["30 seconds", "In your chair", "As many as you can"], five_stand: ["Five times", "In your chair", "As fast as feels safe"],
   tug: ["One time", BY(alone, chair), "Your normal pace"], arm_raise: ["One time", hold ? "In your chair" : chair ? "Sitting or standing" : "Standing"],
   balance: [alone || hold ? "Three ways to stand" : "Four ways to stand", "10 seconds each", hold ? HOLD : BY(alone, chair)], turn: ["Once each way", BY(alone, chair), "No hurry"],
-  reach: ["Three tries", alone ? BY(alone, chair) : "Helper behind you", "Feet stay still"], step_test: ["2 minutes", "Rest any time", chair ? "Hold on if needed" : "Your own pace"],
+  reach: ["Three tries", alone ? BY(alone, chair) : "Helper behind you", "Feet stay still"], step_test: ["1 minute", "Rest any time", chair ? "Hold on if needed" : "Your own pace"],
   dual_task: ["Twice, 30 seconds each", "Your own pace"], easy_stand: ["Five times", "In your chair", "Push with your hands"],
   heel_raise: ["Ten times", hold ? HOLD : chair ? "Chair within reach" : BY(alone, chair)], side_step: [hold ? "Five times each side" : "Ten times", hold ? HOLD : "Space on both sides"],
   back_step: ["Ten times", BY(alone, chair), "Clear floor behind you"], short_march: ["45 seconds", HOLD, "Stop any time"] });

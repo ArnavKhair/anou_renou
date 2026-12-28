@@ -1,4 +1,4 @@
-"""2-minute step test, and the optional dual-task march that uses the same counters.
+"""1-minute step test, and the optional dual-task march that uses the same counters.
 
 Knees in view: count knee lifts to the target height. Knees out of view: count the trunk
 swaying from side to side, one left-right swing per right step. Sway can't show how high the
@@ -117,7 +117,10 @@ class StepTest(_March):
         left = self.seconds - (frame.t - self.t0)
         if left <= 0:
             n = self.count()
-            self.finish({"steps": n}, L.steps_done(n, not self.evidence.full_body))
+            result = {"steps": n}
+            if self.line:              # it used to be 2 minutes, so the length is kept with the count
+                result["seconds"] = self.seconds
+            self.finish(result, L.steps_done(n, not self.evidence.full_body))
             return
         self.march(frame)
         if not self.line:
