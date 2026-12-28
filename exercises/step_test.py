@@ -110,20 +110,33 @@ class _March(Exercise):
 class StepTest(_March):
     name, title = "step_test", "March on the spot"
     intro = L.STEPS
+    seconds = C.STEP_S
+    line = True                        # knees to a line, if they can be seen
 
     def run(self, frame, speaking):
-        left = C.STEP_S - (frame.t - self.t0)
+        left = self.seconds - (frame.t - self.t0)
         if left <= 0:
             n = self.count()
             self.finish({"steps": n}, L.steps_done(n, not self.evidence.full_body))
             return
         self.march(frame)
+        if not self.line:
+            self.hud.guide_y = None
         for at, line in L.STEPS_CHEERS.items():
-            if at - 1 < left <= at:
+            if at - 1 < left <= at < self.seconds:
                 self.cheer(line)
         self.hud.caption = L.STEPS_LINE if self.hud.guide_y else L.STEPS_NOW
         self.hud.hint = self.hud.clock = f"{int(left) // 60}:{int(left) % 60:02d} left"
-        self.hud.progress = 1 - left / C.STEP_S
+        self.hud.progress = 1 - left / self.seconds
+
+
+class ShortMarch(StepTest):
+    """Under a minute, a hand on the chair, knees as high as is comfortable."""
+    name, title = "short_march", "Easy march"
+    intro = L.MARCH
+    seconds, line = C.SHORT_MARCH_S, False
+    can_hold = True
+    up_at, down_at = C.DUAL_KNEE_UP_AT, C.DUAL_KNEE_DOWN_AT
 
 
 class DualTaskMarch(_March):

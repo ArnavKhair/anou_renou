@@ -9,6 +9,13 @@
 # "small" = laptop 1.5-2 m in front of the person, who faces it. Nothing needs a walk.
 # "large" = side on at 4-5 m with a 3 m walk, then facing the camera.
 SPACE = "small"                # or `app.py --space large`
+# The two everyday sessions, both for the small space. Renou asks "Would you like to hold on to your chair today?":
+# yes = "supported", no = "confident". Change what's in them, or the order, here.
+SESSIONS = {
+    "supported": ["arm_raise", "easy_stand", "heel_raise", "balance", "side_step", "short_march"],
+    "confident": ["arm_raise", "chair_stand", "heel_raise", "balance", "side_step", "back_step", "turn", "step_test"],
+}
+# The check-up, every few weeks: `app.py --checkup`. The large space only has this one.
 # Remove a test by deleting its name. "dual_task" (march, then march while counting) can be added to either.
 EXERCISES = {
     "small": ["chair_stand", "arm_raise", "five_stand", "balance", "turn", "reach", "step_test"],
@@ -97,6 +104,8 @@ ALSO_SAY = {
     "Done": ["i'm done", "finish"],
     "Skip": ["skip this", "skip it"],
     "More rest": ["more time"],
+    "With my chair": ["yes", "with the chair", "hold on"],
+    "Without it": ["no", "without", "without the chair"],
     "Finish": ["finish here", "not now"],
     "Foot moved": ["the foot moved"],
 }
@@ -194,6 +203,28 @@ REACH_STEP_ANKLE = 0.20        # [GUESS] only with feet in view
 REACH_MAX_S = 12.0             # [GUESS]
 REACH_FLAG_CM = 15.0           # Duncan 1992: 6 inches or less
 TORSO_PER_HEIGHT = 0.288       # shoulder-to-hip share of body height (standard body proportions)
+
+# ---- Heel raises, side steps, steps back and easy stands (reps.py) ---------
+# Tried with the real pose model on three 3D-drawn people, 2 to 2.6 m away. Heel raises: 3 cm up measured 0.07, lifting
+# both arms up to 0.05, standing still under 0.01. A 20 cm step to the side measured 0.5. A 15 cm step back measured
+# 0.04 to 0.06, and swaying hard up to 0.04, so steps back are only ever "about".
+REPS = 10                      # Otago: 10 heel raises, 10 steps
+EASY_STANDS = 5                # Otago level A: 5 stands with both hands for support
+HEEL_UP = 0.055                # [GUESS] shoulders and hips both this much higher = up on the toes (about 2.5 cm)
+HEEL_STILL = 0.02              # [GUESS] movement allowed while flat on the floor
+SIDE_OUT = 0.25                # [GUESS] shoulders and hips this far to the side = a step (about 12 cm)
+BACK_OUT = 0.035               # [GUESS] looking this much smaller = a step back (about 10 cm, from 2 m away)
+BACK_STILL = 0.015             # [GUESS]
+STEP_STILL = 0.06              # [GUESS] movement allowed between steps
+REP_BACK = 0.45                # [GUESS] back to less than this share of how far they went = done
+REP_BACK_MAX = 0.6              # [GUESS] ...and nearer than this share of the distance that counts
+REP_STILL_S = 1.0              # [GUESS] still this long = this is where they rest
+REP_STAYED_S = 4.0             # [GUESS] out for this long and still = they've moved, so start from here
+REPS_STOPPED_S = 20.0          # [GUESS] nothing for this long = they've had enough
+SIDE_SWAP_S = 3.0              # [GUESS] time to walk round to the other side of the chair
+
+# ---- Easy march ----------------------------------------------------------
+SHORT_MARCH_S = 45.0           # [GUESS]
 
 # ---- Dual-task march (off unless listed in EXERCISES) ---------------------
 DUAL_S = 30.0                  # [GUESS] length of each half

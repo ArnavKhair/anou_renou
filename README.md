@@ -1,7 +1,7 @@
 # Renou Level 1 (a Mac, and a TV if there is one)
 
 Code for Level 1 in `renou-prototyping-approaches-2026-12-05.md`. One full Renou session on a Mac:
-wake word or button → "is someone with you today?" → uncover the camera → with a helper, lift a hand → sit and stand once → the exercises → results →
+wake word or button → "is someone with you today?" → "would you like to hold on to your chair?" → uncover the camera → with a helper, lift a hand → sit and stand once → the exercises → results →
 cover the camera. Nothing is saved except numbers.
 
 **The TV and Renou are two separate things (27 Dec 2026).** Nothing on the TV can be clicked. Everything is
@@ -10,9 +10,9 @@ Where there's time to read (learning, resting, paused), it also spells out what 
 
 | On Renou | Say (once a session has begun) | Does | Key on the Mac |
 |---|---|---|---|
-| Big button, ringed by light | "Just me"; "Pause" or "Stop"; "Carry on"; "Start now"; "Done" | Start, "just me", pause, carry on, end a rest, close the results | space |
+| Big button, ringed by light | "Just me"; "With my chair"; "Pause" or "Stop"; "Carry on"; "Start now"; "Done" | Start, "just me", hold on to the chair, pause, carry on, end a rest, close the results | space |
 | Skip | "Skip" | Skips this exercise. Not offered during set-up, which every exercise needs | `s` |
-| More (+) | "Someone's with me"; "More rest" | Answers the first question; 15 more seconds, during a rest | `m` |
+| More (+) | "Someone's with me"; "Without it"; "More rest" | The other answer to each question; 15 more seconds, during a rest | `m` |
 | Finish, set apart from the others | "Finish" | Ends the session and shows results | Esc |
 | (none) | "Foot moved" | For the helper, if there is one, during a balance hold | `b` |
 | (none) | (nothing to say) | If Renou got "assisted" wrong: switches it on or off for this exercise, or during a rest the one before | `h` |
@@ -28,6 +28,20 @@ Where there's time to read (learning, resting, paused), it also spells out what 
 - *Someone's with me:* the helper is asked to stay close for balance, turning and reaching, and can say "foot moved". Balance has all four stances.
 - *Just me:* balance, turning, reaching and marching are done with the chair in reach, nothing mentions a helper, and balance stops after heel to toe.
   Standing on one leg is left out because it needs someone beside you. The result reads "3 of 3" and is only compared with other times on your own.
+
+**Two everyday sessions, and a check-up (27 Dec 2026).** The second question is "Would you like to hold on to your chair?" The answer picks the session,
+so the same person can take the gentler one on a bad day.
+
+| | Exercises, in order | How long, with rests (simulated) |
+|---|---|---|
+| **Supported:** "With my chair" | arm raise sitting down, 5 easy stands pushing up with the hands, 10 heel raises, balance (3 stances), 10 side steps, 45-second march. Everything standing is done with one hand on the chair | about 8 minutes |
+| **Confident:** "Without it" | arm raise, 30-second chair stand, 10 heel raises, balance, 10 side steps, 10 steps back, turn on the spot, 2-minute march. The chair stays in reach | about 11 minutes |
+| **Check-up:** `--checkup` | the full set of tests, in the table further down, every few weeks. It doesn't ask about the chair | |
+
+- Heel raises, steps and easy stands have a set number and no clock. There's nothing to beat, and stopping early is fine: after 20 quiet seconds Renou says "Let's leave it there."
+- Holding on, the side steps go away from the chair: five, then round to the other side of it for five more.
+- What's in each session, and the order, is `SESSIONS` in `config.py`.
+- **Have a physiotherapist look over both sessions before older adults try them.** The choice of exercises follows common home programmes such as Otago, but the mix, order and numbers haven't been reviewed by anyone clinical.
 
 **With a helper, Renou follows only the person (27 Dec 2026).** Each has a tracker of their own (`second.py`), and `follow.py` decides who's who.
 - **On the TV:** the person's skeleton is white. The helper's is thinner and gray: it's only used to see where they are and whether they help.
@@ -67,10 +81,12 @@ nothing important is near the edges, where some TVs cut the picture off.
 **Only shoulders and hips need to be in view.** If the legs are visible too, Renou uses them for extra
 accuracy and confidence, but it never asks for them.
 
+The check-up:
+
 | Space | Exercises, in order |
 |---|---|
-| `--space small` (default) | stand and sit (chair stand), arm raise, five quick stands, balance, turn on the spot, reach forward, march on the spot (step test) |
-| `--space large` | stand and sit, short walk (Timed Up and Go, 3 m), balance, march on the spot |
+| `--checkup`, small space | stand and sit (chair stand), arm raise, five quick stands, balance, turn on the spot, reach forward, march on the spot (step test) |
+| `--space large` (always the check-up) | stand and sit, short walk (Timed Up and Go, 3 m), balance, march on the spot |
 
 **Status (14 Dec 2026):** the code was lost and rebuilt from this README. Tested on this Mac with the
 simulated person, a sample photo played as camera video, and synthetic speech. **Not yet run with the real
@@ -114,7 +130,8 @@ python pose_source.py --preview         # 2. built-in camera: skeleton + FPS; ai
 python voice.py --test-wake             # 3. does the wake word work on this Mac?
 python voice.py --test-commands         #    and the commands?
 python app.py --participant P01 --height-cm 165            # 4. the real thing, small space
-python app.py --participant P01 --space large              #    or with a 3 m walk
+python app.py --participant P01 --checkup                  #    or the full set of tests, every few weeks
+python app.py --participant P01 --space large              #    or the tests with a 3 m walk
 ```
 
 The first time, macOS asks for camera and microphone access for Terminal (or VS Code).
@@ -134,6 +151,9 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
   camera facing the person and not blocking the picture.
 - Run `pose_source.py --preview` and check it says "Framing is good" both sitting and standing. If the shoulders
   go out of the top when standing, tilt the Mac's screen back a little or move it back.
+- **Keep the head in the picture when standing.** Heel raises are measured in centimetres, and with the head cut off they were miscounted in tests.
+- For the everyday sessions, leave room for a step on both sides of the chair and a clear way round the front of it. The confident session also needs about half a metre of clear floor behind the person for steps back.
+- The chair gets held on to, so it must not slide, tip or fold.
 - For reaching, the person turns side on and needs room for an outstretched arm.
 
 **Large space**
@@ -161,7 +181,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | `lines.py` | Everything Renou says |
 | `pose.py` | Keypoint helpers (torso length, facing, arm angle, what's in view) |
 | `calibrate.py` | Lifting a hand, if there's a helper. Sitting and standing once, plus facing Renou in a large space |
-| `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `step_test.py` also has the dual-task march, off by default |
+| `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `reps.py` has easy stands, heel raises, side steps and steps back; `step_test.py` also has the easy march, and the dual-task march, off by default |
 | `voice.py` | Renou's voice: Kokoro, or the Mac's own voice if it isn't downloaded; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
 | `screen.py` | Decides what the TV says and shows, and which commands work right now, as plain data |
 | `web.py` | Sends that and the camera picture to the TV page, and only the words to Renou's buttons. This computer only, at a secret address that changes every run |
@@ -184,6 +204,11 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 - **Arm raise:** the highest angle each upper arm holds for half a second, out to the side. No cut-off.
 - **Balance:** a hold starts after 1 s of stillness. It breaks if the hips shift more than 0.25 torso or the shoulders more than 0.4 for at least 0.2 s, or the helper presses `b`. The next stance only follows a full 10 s.
   *With feet in view:* also breaks if a standing ankle moves more than 0.17 torso or a lifted foot comes down.
+- **Easy stands:** the same up and down as the chair stand, five times. Each counts once they're sitting again.
+- **Heel raises:** the shoulders and the hips both rise at least 0.055 torso (about 2.5 cm) from the floor, then come back down. Needing both leaves out shrugging, leaning and lifted arms. It can't see that it's the heels doing it.
+- **Side steps:** shoulders and hips go at least 0.25 torso (about 12 cm) to one side and come back, so a foot tapped out without any weight on it doesn't count. How many went each way is saved.
+- **Steps back:** the person looks at least 3.5% smaller, then their usual size again. That's all one camera can see, so it's shown as "about".
+- **Easy march:** counted like the step test, for 45 seconds, with no line for the knees to reach.
 - **Turn on the spot:** one circle each way, timed from the shoulders turning away, reversing and coming back. No cut-off.
   It counts from the moment Renou asks for it, so setting off before "Go!" is fine. It ends when they face Renou again, or stop within about 60 degrees of it for a second.
   Which way the nose points side on tells a full circle from going halfway and coming back, which isn't timed.
@@ -197,7 +222,8 @@ They're printed in the terminal; the person only sees "about" on low-confidence 
 
 - `full_body` needs the legs in view for at least 80% of that exercise.
 - Chair stands, Up and Go and arm raise reach high confidence from steady shoulder and hip tracking alone. Balance, turning and reaching are medium. Steps counted from sway are low.
-- Results are only compared with earlier ones that used the same method.
+- Steps back are always low.
+- Results are only compared with earlier ones that used the same method, and holding on is only compared with holding on.
 
 **What it can't tell without the legs:** which balance stance someone is in, small foot movements, whether a lifted foot
 touched down, and how high the knees go in the step test. Anyone rocking side to side would be counted as stepping.
@@ -211,13 +237,16 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 29 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`) and 55 logic tests with the simulated person: full sessions in both spaces, with and
+`python -m pytest tests -q` runs 34 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), and 55 logic tests with the simulated person: full sessions in both spaces, with and
 without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
 (10 trials per exercise against a stopwatch or hand count, wake word 17/20) are still to do.
 
 ## Known gaps
+
+- **Heel raises, side steps and steps back haven't been tried with a real person.** With the real pose model on three 3D-drawn people, heel raises of 3 to 8 cm and side steps of 20 and 35 cm
+  were all counted, with none counted by mistake. Steps back were usually right, sometimes one short, and now and then one was counted while someone swayed or bent their knees. Real clothes and a real room will be harder: compare with a hand count first.
 
 - **Following the right person hasn't been tried with two real people.** It was checked with a simulated pair, and with the real pose model on two photos moved
   about in front of each other: over eight scenes the helper was never measured, dressed alike or not. With one walking up to the other, both were seen in every picture. The thresholds under "With a helper" in `config.py` are first guesses.

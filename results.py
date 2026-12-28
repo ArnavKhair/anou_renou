@@ -37,11 +37,13 @@ def save(participant, results, folder=None, session=None):
 
 
 def kind(r):
-    """Only like is compared with like: how it was measured, whether the helper gave a hand, and for balance how
-    many stances there were."""
+    """Only like is compared with like: how it was measured, whether the helper gave a hand or they held on to the
+    chair, and for balance how many stances there were."""
     parts = [r.get("method", "full_body")]         # older files: legs were required
     if r.get("stances", 4) != 4:
         parts.append(f"{r['stances']} stances")
+    if r.get("held"):
+        parts.append("holding on")
     if r.get("assisted"):
         parts.append("assisted")
     return ", ".join(parts)
@@ -66,7 +68,7 @@ def last_results(participant, folder=None):
 
 
 HEADLINE = {"chair_stand": "count", "five_stand": "seconds", "tug": "seconds", "balance": "passed",
-            "step_test": "steps"}         # the one number worth plotting over time
+            "step_test": "steps", "short_march": "steps"}         # the one number worth plotting over time
 
 
 def past_values(participant, folder=None):
@@ -106,7 +108,9 @@ def _pair(r, show):
 
 LABELS = {"chair_stand": "Stand and sit", "five_stand": "Five quick stands", "tug": "Short walk",
           "arm_raise": "Arm raise", "balance": "Balance", "turn": "Turn on the spot", "reach": "Reach forward",
-          "step_test": "Steps in 2 minutes", "dual_task": "March and count"}
+          "step_test": "Steps in 2 minutes", "dual_task": "March and count",
+          "easy_stand": "Easy stands", "heel_raise": "Heel raises", "side_step": "Side steps",
+          "back_step": "Steps back", "short_march": "Easy march"}
 
 
 def _value(name, r, old):
@@ -131,8 +135,10 @@ def _value(name, r, old):
         if r["torsos"] is None:
             return "not measured", ""
         return f"{r['torsos']:.2f} torsos", _change(r["torsos"], old.get("torsos"), "torsos")
-    if name == "step_test":
-        return str(r["steps"]), _change(r["steps"], old.get("steps"), "steps")
+    if "goal" in r:                                # a set number, so there's nothing to beat
+        return f"{r['count']} of {r['goal']}", ""
+    if name in ("step_test", "short_march"):
+        return str(r["steps"]) + " steps" * (name == "short_march"), _change(r["steps"], old.get("steps"), "steps")
     change = r["change_percent"]
     return ("not measured" if change is None else f"{change:+d}% pace"), ""
 
@@ -146,7 +152,7 @@ def rows(results, last=None):
             continue
         old = (last or {}).get(name, {}).get(kind(r), {})
         value, note = _value(name, r, old)
-        if r["confidence"] == "low" and value[0] in "+-0123456789":
+        if r["confidence"] == "low" and "goal" not in r and value[0] in "+-0123456789":
             value = f"about {value}"
         out.append((LABELS[name] + " (assisted)" * bool(r.get("assisted")), value, note, r.get("discuss", False)))
     return out

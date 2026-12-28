@@ -47,7 +47,8 @@ class SimPerson:
     def __init__(self, stand_period=2.5, tug_seconds=10.4, step_rate=0.8, knee_lift=0.7,
                  count_slowdown=0.8, balance_break=None, cover_at=None, noise=0.0012, seed=1,
                  legs_visible=True, arms=(165, 150), turn_seconds=(4.0, 5.0), back_mistaken=False,
-                 turn_early=None, turn_short=0.0, turn_half=False, look_round=False, reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
+                 turn_early=None, turn_short=0.0, turn_half=False, look_round=False, rep_period=2.5, heel=0.12, side=0.5, back=0.09, gives_up_after=None,
+                 reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
         self.legs_visible = legs_visible        # False = the picture stops below the hips
         self.arms = arms                        # highest left, right arm angle
         self.turn_seconds = turn_seconds        # full circle to the right, left
@@ -56,6 +57,12 @@ class SimPerson:
         self.turn_short = turn_short            # stops this many degrees before facing Renou squarely
         self.turn_half = turn_half              # goes half way round, then back
         self.look_round = look_round            # turns side on and back while being told
+        self.rep_period = rep_period            # seconds for one heel raise or step
+        self.heel, self.side, self.back = heel, side, back      # how far: torso-lengths, and for steps back how much smaller they look
+        self.gives_up_after = gives_up_after    # stops for good after this many of them
+        self.up = self.across = self.smaller = 0.0
+        self.beside = 0.0                       # which side of the chair they're standing on, picture heights
+        self.rep_part = self.rep_t0 = None
         self.told = {}                          # {turn: when they were told which way}
         self.reach = reach                      # torso-lengths
         self.step_on_first_reach = step_on_first_reach
@@ -99,7 +106,7 @@ class SimPerson:
             return session.step_age(self.t) < 1.5           # takes a moment to reach the camera
         if step.name == "cover":
             return session.step_age(self.t) > 2.0
-        return step.name in ("idle", "who")
+        return step.name in ("idle", "who", "support")
 
     # ---- what the body does
     def _towards(self, target, speed=1.2):
@@ -112,13 +119,15 @@ class SimPerson:
         # Resting, they get into place for whatever is next
         name = session.plan[session.i].name if step.name == "rest" else step.name
         self.lift, self.arm, self.yaw, self.trunk = [0.0, 0.0], (0.0, 0.0), 0.0, 0.0
-        dx = 0.0
-        sitting = name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand")
+        self.up = self.across = self.smaller = dx = 0.0
+        if name != "side_step":
+            self.beside = 0.0
+        sitting = name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand", "easy_stand")
         if step.name == "sit" and self.misheard:
             sitting = False
         if step.name == "stand" and step.phase == "outro" and step.go_back:
             self.misheard = False
-        if running and step.name in ("chair_stand", "five_stand"):
+        if running and step.name in ("chair_stand", "five_stand", "easy_stand"):
             self.rise = self._chair(self.t - step.t0)
         elif running and step.name == "tug":
             self.rise, dx = self._tug(self.t - step.t0)
@@ -130,8 +139,10 @@ class SimPerson:
             return self._hide(self._side(1.0, 0.0, self._reach(step) if running else None))
         if session.space == "large" and name in ("idle", "uncover", "sit", "stand", "chair_stand", "tug"):
             return self._hide(self._side(self.rise, dx))
-        if running and step.name in ("step_test", "dual_task"):
+        if running and step.name in ("step_test", "dual_task", "short_march"):
             self._march(step)
+        if running and step.name in ("heel_raise", "side_step", "back_step"):
+            self._rep(step)
         if running and step.name == "arm_raise":
             tau = self.t - step.t0
             share = min(max((tau - 0.5) / 2, 0), 1) * min(max((6.5 - tau) / 2, 0), 1)
@@ -166,6 +177,28 @@ class SimPerson:
             return way * math.pi * (1 - abs(2 * share - 1))
         return way * math.radians(360 - self.turn_short) * share
 
+    def _rep(self, step):
+        """Heel raises and steps: out and back, one every `rep_period` seconds."""
+        swap = getattr(step, "swap", None)
+        if swap == "move":                                  # round the chair, in 2 seconds
+            self.beside = min(self.beside + 0.35 / 2 / FPS, 0.35)
+        if (step, swap) != self.rep_part:
+            self.rep_part, self.rep_t0 = (step, swap), self.t
+        tau = self.t - self.rep_t0 - 0.5
+        n = int(max(tau, 0) // self.rep_period)
+        so_far = n + 5 * (swap == "done")
+        if tau < 0 or swap == "move" or self.gives_up_after is not None and so_far >= self.gives_up_after:
+            return
+        share = math.sin(math.pi * tau / self.rep_period) ** 2
+        if step.name == "heel_raise":
+            self.up = self.heel * TORSO * share
+        elif step.name == "back_step":
+            self.smaller = self.back * share
+        else:
+            # Their right is the smaller x. Holding on, always away from the chair; otherwise one side, then the other
+            right = swap != "done" if step.cal.hold else n % 2 == 0
+            self.across = self.side * TORSO * share * (-1 if right else 1)
+
     def _reach(self, step):
         """(hand, shoulder, hip) travel in picture heights, or None for arm down."""
         if step.sub == "tell":
@@ -199,7 +232,7 @@ class SimPerson:
         return 1.0, LINE * (1 - abs(tau - up - half) / half)
 
     def _march(self, step):
-        rate, seconds, down = self.step_rate, C.STEP_S, C.KNEE_DOWN_AT
+        rate, seconds, down = self.step_rate, getattr(step, "seconds", C.STEP_S), C.KNEE_DOWN_AT
         if step.name == "dual_task":
             if step.waiting:
                 return
@@ -209,7 +242,7 @@ class SimPerson:
                      self.knee_lift * math.sin(math.pi * rate * tau) ** 2]
         # The trunk moves over whichever leg is standing: once each way per right step
         self.trunk = -0.05 * TORSO * math.cos(2 * math.pi * rate * tau) if rate else 0.0
-        if step.name == "step_test":
+        if step.name in ("step_test", "short_march"):
             self.truth["swings"] = rate * seconds
             # Where in the cycle the knee drops back past halfway-down
             if self.knee_lift >= C.KNEE_UP_AT:
@@ -284,6 +317,10 @@ class SimPerson:
                         h: np.array([cx + sign * 0.035 * turn, hip_y]),
                         k: np.array([0.89 + sign * 0.033, FLOOR - SHANK - up]),
                         a: foot, heel: foot + [0, 0.012], toe: foot + [sign * 0.012, 0.03]})
+        # The whole body higher, further along or smaller. Seen from hip height, so it shrinks towards the hips
+        for i, (x, y) in pts.items():
+            x, y = 0.89 + (x - 0.89) * math.exp(-self.smaller), hip_y + (y - hip_y) * math.exp(-self.smaller)
+            pts[i] = np.array([x + self.across + self.beside, y - self.up])
         return self._finish(pts)
 
     def close(self):

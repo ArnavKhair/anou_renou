@@ -10,7 +10,7 @@ class ArmRaise(Exercise):
     name, title = "arm_raise", "Arm raise"
     steady_helps = True
     arms_out = True
-    intro = L.ARMS
+    intro = {L.HOLDING: L.ARMS_SEATED, L.FREE: L.ARMS}
     not_ready = L.ARMS_READY
 
     def __init__(self, cal):

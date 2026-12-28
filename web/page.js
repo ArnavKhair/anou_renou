@@ -45,12 +45,17 @@ function refit(scene) {
 }
 const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: () => "Paused" };
 const BY = alone => alone ? "Chair within reach" : "Helper to one side";
-const FACTS = alone => ({
+const HOLD = "Hand on your chair";
+const FACTS = (alone, hold) => ({
   chair_stand: ["30 seconds", "In your chair", "As many as you can"], five_stand: ["Five times", "In your chair", "As fast as feels safe"],
-  tug: ["One time", BY(alone), "Your normal pace"], arm_raise: ["One time", "Sitting or standing"],
-  balance: [alone ? "Three ways to stand" : "Four ways to stand", "10 seconds each", BY(alone)], turn: ["Once each way", BY(alone), "No hurry"],
+  tug: ["One time", BY(alone), "Your normal pace"], arm_raise: ["One time", hold ? "In your chair" : "Sitting or standing"],
+  balance: [alone || hold ? "Three ways to stand" : "Four ways to stand", "10 seconds each", hold ? HOLD : BY(alone)], turn: ["Once each way", BY(alone), "No hurry"],
   reach: ["Three tries", alone ? BY(alone) : "Helper behind you", "Feet stay still"], step_test: ["2 minutes", "Rest any time", "Hold on if needed"],
-  dual_task: ["Twice, 30 seconds each", "Your own pace"] });
+  dual_task: ["Twice, 30 seconds each", "Your own pace"], easy_stand: ["Five times", "In your chair", "Push with your hands"],
+  heel_raise: ["Ten times", hold ? HOLD : "Chair within reach"], side_step: [hold ? "Five times each side" : "Ten times", hold ? HOLD : "Space on both sides"],
+  back_step: ["Ten times", BY(alone), "Clear floor behind you"], short_march: ["45 seconds", HOLD, "Stop any time"] });
+// What to have beside them stands out
+const LOUD = ["Chair within reach", "Helper to one side", "Helper behind you", "Hand on your chair"];
 for (const cap of document.querySelectorAll("#who .cap")) cap.append(mark(cap.classList.contains("space") ? "space" : "more"));
 const SAME = { go: 1, done: 1 }, HELPERS = ["foot"];      // said by the helper; there's no button for it
 
@@ -83,15 +88,15 @@ function words(s) {
   if (put($("big"), big)) {
     $("big").classList.toggle("long", big.length > 2 && !word); $("big").classList.toggle("word", word);
     centre($("big"));
-    if (scene === "go" && p.scene === "go" && ["stands", "of 5", "steps"].includes(s.unit) && +big > 0) { replay($("big"), "pop"); if (s.unit !== "steps") tone([523], 0, .13); }
+    if (scene === "go" && p.scene === "go" && ["stands", "of 5", "of 10", "steps"].includes(s.unit) && +big > 0) { replay($("big"), "pop"); if (s.unit !== "steps") tone([523], 0, .13); }
   }
   put($("unit"), word ? "" : scene === "rest" ? "seconds" : big && !big.endsWith("°") ? s.unit : "");
   put($("clock"), going || scene === "paused" ? "" : dot && s.big ? `${s.big} s` : s.clock);
   $("count").classList.toggle("timed", !!$("clock").textContent);
   $("about").hidden = !(s.about && big && !word);
 
-  const facts = scene === "learn" ? FACTS(s.alone)[s.step] || [] : [];
-  if (facts.join() !== p.facts) $("facts").replaceChildren(...facts.map(f => make("li", f === BY(s.alone) || f.startsWith("Helper") ? "loud" : "", f)));
+  const facts = scene === "learn" ? FACTS(s.alone, s.hold)[s.step] || [] : [];
+  if (facts.join() !== p.facts) $("facts").replaceChildren(...facts.map(f => make("li", LOUD.includes(f) ? "loud" : "", f)));
 
   // What can be done now: marks only, the same as on Renou's buttons. Where there's time to read, what to say is spelled out
   const ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake, s.assisted]);
@@ -123,9 +128,12 @@ function words(s) {
   const part = s.step + (s.live.stage ?? "") + (["learn", "rest"].includes(scene) ? scene : "");
   if (part !== p.part) demoFrom = performance.now();
   // What the picture shows: a clock, the camera's cover or the person. It fades in when that changes
-  if (scene === "who" && p.scene !== "who") $("who").classList.remove("new", "chosen"), replay($("who"), "new");
-  $("who").classList.toggle("chosen", scene === "who" && !s.button);
-  $("who").dataset.alone = s.alone;
+  if (scene === "who" && p.asks !== s.step) {
+    $("who").classList.remove("new", "chosen"); replay($("who"), "new");
+    [...$("who").querySelectorAll("p")].forEach((words, i) => put(words.lastElementChild, s.cards[i]));
+  }
+  $("who").classList.toggle("chosen", scene === "who" && s.picked != null);
+  $("who").dataset.picked = s.picked;
   const shows = scene === "idle" ? "clock" : shut ? "cover" : "person";
   if (shows !== p.shows) replay($("view"), "new");
   if (p.scene && p.scene !== scene) {
@@ -136,7 +144,7 @@ function words(s) {
   }
   const holds = (s.live.holds || []).length;
   if (scene === "go" && SAME[p.scene] && holds > p.holds) tone([523, 659]);
-  before = { scene, caption, shows, rail, ways, rows, part, holds, last: s.last[0], facts: facts.join() };
+  before = { scene, caption, shows, rail, ways, rows, part, holds, last: s.last[0], facts: facts.join(), asks: scene === "who" ? s.step : null };
 }
 
 function row([label, value, note, discuss, trend], i) {
@@ -283,10 +291,10 @@ function frame(now) {
   requestAnimationFrame(frame);
   tick = Math.min((now - last) / 1000, .1); last = now;
   if (!S) return;
-  const scene = S.scene, bare = scene === "idle" || root.classList.contains("shut") || scene === "results", coach = (g, w, h, name, small) => drawDemo(g, w, h, name, (now - demoFrom) / 1000, S.live.stage || 0, dark(scene) ? ON_DARK : ON_LIGHT, css("--line"), small);
+  const scene = S.scene, bare = scene === "idle" || root.classList.contains("shut") || scene === "results", coach = (g, w, h, name, small) => drawDemo(g, w, h, name, Math.max(now - demoFrom, 0) / 1000, S.live.stage || 0, dark(scene) ? ON_DARK : ON_LIGHT, css("--line"), small, S.hold);
   if (scene === "idle") { const [g, w, h] = sized($("view")); drawClock(g, w, h); }
   if (scene !== "idle" && scene !== "results") suitButtons();
-  if (scene === "who") for (const [id, two] of [["me", false], ["us", true]]) { const [g, w, h] = sized($(id)); drawWho(g, w, h, two, now / 1000, css("--line")); }
+  if (scene === "who") for (const [id, two] of [["me", false], ["us", true]]) { const [g, w, h] = sized($(id)); (S.step === "support" ? drawSupport : drawWho)(g, w, h, two, now / 1000, css("--line")); }
   if (bare) return;
   drawView(S);
   if (scene === "rest") { const [g, w, h] = sized($("coming")); coach(g, w, h, S.next); }

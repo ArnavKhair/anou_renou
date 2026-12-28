@@ -5,15 +5,21 @@ How Renou talks: like a calm friend who does this with you. Short sentences, one
 It says why, it doesn't hurry anyone, and it never makes a fuss about a low number.
 
 Each sentence is also a caption on the TV, so keep it under about 100 characters.
-Where there are two versions, HELPER is for someone who has a person with them and ALONE for someone who doesn't."""
+Where there are two versions, HELPER is for someone who has a person with them and ALONE for someone who doesn't.
+HOLDING is for someone who's holding on to their chair today, whoever is there, and FREE for someone who isn't."""
 import re
 
 HELPER, ALONE = "helper", "alone"
+HOLDING, FREE = "holding", "free"            # holding on to the chair today, or not
 
 
-def pick(text, alone):
-    """The right version for whether someone's there."""
-    return text[ALONE if alone else HELPER] if isinstance(text, dict) else text
+def pick(text, alone, hold=False):
+    """The right version for whether someone's there, and whether they're holding on."""
+    if not isinstance(text, dict):
+        return text
+    if hold and HOLDING in text:
+        return text[HOLDING]
+    return text[FREE] if FREE in text else text[ALONE if alone else HELPER]
 
 
 def split(text):
@@ -26,6 +32,10 @@ WHO = "Hello, it's good to see you. Is someone with you today?"
 WHO_AGAIN = "Is someone with you today, or is it just you?"
 WHO_ALONE = "Just the two of us, then. Keep a sturdy chair close, and hold on to it whenever you like."
 WHO_HELPER = "Lovely. Ask them to stay close, especially when you're balancing or turning."
+SUPPORT = "How steady do you feel today? Would you like to hold on to your chair?"
+SUPPORT_AGAIN = "Would you like to do this with your chair to hold on to, or without it?"
+SUPPORT_YES = "Good idea. We'll take it gently, and you can hold on whenever you're standing."
+SUPPORT_NO = "Great. Keep the chair close all the same, and use it whenever you like."
 UNCOVER = "Could you open the camera cover for me? I only keep your numbers, never any video."
 UNCOVERED = "Thank you, that's better."
 
@@ -89,14 +99,65 @@ def five_done(seconds):
     return f"That's five, in about {seconds:.0f} seconds. Well done. Get your breath back."
 
 
-ARMS = ("Now for your arms. Stay where you are, facing me. "
+ARMS = ("This one's for your arms. Stay where you are, facing me. "
         "When I say go, lift both arms out to the sides, and up as high as feels good. "
         "Hold them there for a moment, then let them float back down.")
+ARMS_SEATED = ("Let's warm up. Have a seat again, facing me, and sit up tall. "
+               "When I say go, lift both arms out to the sides, and up as high as feels good. "
+               "Hold them there for a moment, then let them float back down.")
 ARMS_READY = "Face me, and let your arms hang by your sides."
 ARMS_NOW = "Lift your arms out and up, then slowly lower them"
 ARMS_DONE = "Lovely. Give your arms a little shake."
 
+# ---- Set numbers, nothing to beat
+REPS_HALFWAY = "That's halfway. Nice and steady."
+REPS_STOPPED = "Let's leave it there. That was good work."
+
+EASY = ("Now for your legs. Move forward a little in your chair, and put your hands on the seat beside you. "
+        "When I say go, push yourself up to standing, then sit down slowly. "
+        "We'll do that five times. There's no clock, so take all the time you want.")
+EASY_NOW = "Push up to standing, then sit down slowly"
+EASY_DONE = "That's all five. Your legs did well there."
+
+HEELS = {
+    HOLDING: ("This one's for your ankles. Stand facing me, beside your chair, with one hand on its back. "
+           "When I say go, rise up on your toes, wait a moment, and come down slowly. "
+           "We'll do ten. Small ones are just as good."),
+    FREE: ("This one's for your ankles. Stand facing me, with your chair in reach. "
+           "When I say go, rise up on your toes, wait a moment, and come down slowly. "
+           "We'll do ten. Try them without holding on, but hold on if you wobble.")}
+HEELS_NOW = "Up on your toes, then slowly down"
+HEELS_WAITING = "Whenever you're ready, lift both heels off the floor."
+HEELS_DONE = "That's ten. Strong ankles help you catch yourself."
+
+SIDE = {
+    HOLDING: ("Now, steps to the side. Stand facing me, beside your chair, with one hand on its back. "
+           "When I say go, take a step out, away from the chair. Put your weight on it, then step back in. "
+           "We'll do five like that, and then change sides."),
+    FREE: ("Now, steps to the side. Stand facing me, with some space on both sides. "
+           "When I say go, take a step out to your right. Put your weight on it, then step back in. "
+           "Then the same to your left. We'll do ten altogether.")}
+SIDE_NOW = {HOLDING: "Step out, away from the chair, then back in", FREE: "Step out to one side, back in, then the other side"}
+SIDE_WAITING = "Whenever you're ready, take one step out to the side."
+SIDE_SWAP = "Lovely, that's five. Now go round to the other side of your chair, and put your other hand on it."
+SIDE_SWAP_NOW = "Change to the other side of your chair, then face me"
+SIDE_DONE = "That's ten. Steps like that keep you steady when you're bumped."
+
+BACK = {
+    HELPER: ("Now, steps back. Stand facing me, with clear floor behind you and your helper at your side. "
+             "When I say go, step back with one foot. Put your weight on it, then step forward again. "
+             "Then the same with the other foot. We'll do ten altogether."),
+    ALONE: ("Now, steps back. Stand facing me, with clear floor behind you and your chair at your side. "
+            "When I say go, step back with one foot. Put your weight on it, then step forward again. "
+            "Then the same with the other foot. We'll do ten altogether.")}
+BACK_NOW = "One foot back, weight on it, then forward again"
+BACK_WAITING = "Whenever you're ready, take one step back."
+BACK_DONE = "That's about ten. Very nice."
+
 BALANCE = {
+    HOLDING: ("Let's try your balance. Stand facing me, right beside your chair, with one hand on its back. "
+           "There are three ways of standing, and we'll hold each one for ten seconds. "
+           "If you feel steady, let your hand hover just above the chair."),
     HELPER: ("Let's try your balance. Stand facing me, with your helper at your side, not in front. "
              "There are four ways of standing, and we'll hold each one for ten seconds. "
              "Move your arms all you like, but try to keep your feet still."),
@@ -155,6 +216,9 @@ STEPS = {
     ALONE: ("Let's go for a march, right where you are. Stand facing me, with your chair in reach. "
             "When I say go, lift your knees one after the other, about halfway to your hips. "
             "We'll keep going for two minutes. Slow down, rest or hold on any time you like.")}
+MARCH = ("Let's finish with an easy march. Stand facing me, beside your chair, with one hand on its back. "
+         "When I say go, lift your knees one after the other, as high as feels comfortable. "
+         "We'll go for less than a minute, and you can stop any time you like.")
 STEPS_NOW, STEPS_LINE = "March on the spot, knees up", "March on the spot, knees up to the line"
 STEPS_CHEERS = {90: "You're doing really well.", 60: "That's halfway. Nice rhythm.", 30: "Thirty seconds to go.",
                 10: "Nearly there. Ten more seconds."}      # seconds left: what to say
@@ -193,7 +257,12 @@ NEXT = {"face": "Take a breather. Then we'll do a few things standing up.",
         "turn": "Have a rest. Next, a slow turn on the spot.",
         "reach": "Have a rest. Next, let's see how far you can reach.",
         "step_test": "Catch your breath. Next, we'll march on the spot.",
-        "dual_task": "Take a breather. Next, we'll march and count."}
+        "dual_task": "Take a breather. Next, we'll march and count.",
+        "easy_stand": "Take a breather. Next, standing up, with your hands to help.",
+        "heel_raise": "Have a rest. Next, up on your toes.",
+        "side_step": "Have a rest. Next, a few steps to the side.",
+        "back_step": "Have a rest. Next, a few steps back.",
+        "short_march": "Catch your breath. Last one, an easy march."}
 RESULTS = "Here's how you did today. It's worth sharing with your doctor, or someone you trust."
 COVER = "That's us done for today. You can close the camera cover now."
 COVERED = "Thank you. See you next time."
@@ -210,7 +279,7 @@ def fixed():
         elif isinstance(v, dict):
             yield from texts(list(v.values()))
     said = [v for k, v in globals().items() if k.isupper() and not k.endswith("NOW")
-            and k not in ("HELPER", "ALONE", "STEPS_LINE", "TUG_OUT", "TUG_BACK", "STAY")]
+            and k not in ("HELPER", "ALONE", "HOLDING", "FREE", "STEPS_LINE", "TUG_OUT", "TUG_BACK", "STAY")]
     parts = texts([*said, chair_done(0), "And that's time.", "Nicely done.", "Well done.", "Get your breath back.",
                    "And stop.", "Great work."])
     return list(dict.fromkeys(parts))

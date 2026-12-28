@@ -1,8 +1,9 @@
-"""Renou Level 1. One session: wake -> is someone with you? -> uncover -> (lift a hand) -> calibrate -> exercises, with rests -> results -> cover.
+"""Renou Level 1. One session: wake -> is someone with you? -> holding on? -> uncover -> (lift a hand) -> calibrate -> exercises, with rests -> results -> cover.
 
     python app.py --sim                              simulated person, no camera or mic
     python app.py --sim --sim-helper                 ...with a helper who gets in the way once, and helps once
     python app.py --participant P01                  the real thing, small space
+    python app.py --participant P01 --checkup        the full set of tests, every few weeks, instead of an everyday session
     python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
     python app.py --participant P01 --space large    with a 3 m walk, side on
     python app.py --participant P01 --record runs/p01-try1.jsonl
@@ -44,17 +45,23 @@ class Idle(Step):
 class Who(Step):
     """Is someone there to help? It has to be answered: it changes what's asked, and how."""
     name, title = "who", "Is someone with you today?"
+    ask, again, yes, no = L.WHO, L.WHO_AGAIN, L.WHO_ALONE, L.WHO_HELPER      # yes = the big button
 
     def __init__(self, cal):
         super().__init__(cal)
-        self.hud.caption = L.split(L.WHO)[-1]
+        self.hud.caption = L.split(self.ask)[-1]
+        self.first = None              # the answer: True = the big button
         self.asked = self.t0 = None
         self.gave_up = False
 
+    def answer(self, first):
+        self.cal.alone = first
+
     def on_key(self, key, t):
         if self.phase == "running" and key in (SPACE, MORE) and t - self.t0 > 0.7:     # not a double press of Start
-            self.cal.alone = key == SPACE
-            self.say(L.WHO_ALONE if self.cal.alone else L.WHO_HELPER)
+            self.first = key == SPACE
+            self.answer(self.first)
+            self.say(self.yes if self.first else self.no)
             self.phase = "answered"
 
     def update(self, frame, speaking):
@@ -63,15 +70,25 @@ class Who(Step):
         elif self.phase == "outro":
             self.done = not speaking
         elif self.phase == "intro":
-            self.say(L.WHO)
+            self.say(self.ask)
             self.phase, self.asked, self.t0 = "running", frame.t, frame.t
         elif speaking:
             self.asked = frame.t
         elif frame.t - self.t0 > C.WHO_WAIT_S:
             self.done = self.gave_up = True        # nobody there: go back to the clock
         elif frame.t - self.asked > C.REPROMPT_S:
-            self.say(L.WHO_AGAIN)
+            self.say(self.again)
             self.asked = frame.t
+
+
+class Support(Who):
+    """Would they like to hold on today? That picks one of the two sessions in config.SESSIONS. It's asked every time,
+    because nobody is equally steady every day, and holding on is the big button: the safer choice is the easy one."""
+    name, title = "support", "Hold on to your chair today?"
+    ask, again, yes, no = L.SUPPORT, L.SUPPORT_AGAIN, L.SUPPORT_YES, L.SUPPORT_NO
+
+    def answer(self, first):
+        self.cal.hold = first
 
 
 class _Shutter(Step):
@@ -154,16 +171,37 @@ class Session:
     It knows nothing about cameras, speakers or windows."""
 
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
-                 past=None, helper=None, on_progress=None, meet=True):
+                 past=None, helper=None, on_progress=None, meet=True, program="checkup"):
         self.helper = helper           # True or False if that's already known; None = ask
+        self.program = program         # "supported", "confident" or "checkup"; None = ask which of the first two
+        self.names, self.meet = names, meet
         self.rest_s = C.REST_S if rest_s is None else rest_s
         self.past = past or {}         # earlier headline numbers, for the trend on the results screen
         self.space = space or C.SPACE
         self.height_cm = height_cm
-        names = C.EXERCISES[self.space] if names is None else names
+        if program != "checkup" and self.space != "small":
+            raise SystemExit("The everyday sessions face Renou all the way through. In a large space there's only the check-up.")
+        for kind in C.SESSIONS if program is None else [program]:
+            self._plan(kind)           # so a mistake in config.py shows now, and not in the middle of a session
+        self.on_results = on_results
+        self.on_progress = on_progress             # after each exercise, with the results so far
+        self.last = last or {}
+        self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
+        self.idle_foot = ""
+        self.hush = False              # set when current speech should be cut off
+        self.sessions_done = 0
+        self.glanced = 0.0
+        self.t = 0.0
+        self._reset()
+
+    def _plan(self, program):
+        """Every step, from the clock and back to it."""
+        names = self.names
+        if names is None:
+            names = C.EXERCISES[self.space] if program == "checkup" else C.SESSIONS[program]
         unknown = set(names) - set(exercises.ALL)
         if unknown:
-            raise SystemExit(f"Unknown exercise in config.EXERCISES: {', '.join(unknown)}")
+            raise SystemExit(f"Unknown exercise in config.py: {', '.join(unknown)}")
         chosen = [exercises.ALL[n] for n in names]
         if self.space == "small":
             if "tug" in names:
@@ -176,21 +214,13 @@ class Session:
             middle = [SitCalibration, StandCalibration, *chair] if chair else []
             middle += [FaceCalibration, *front] if front else []
         # On their own there's nobody to mix them up with, so then Meet is passed over
-        self.plan = [Idle, *([Who] if helper is None else []), Uncover, *([Meet] if meet and helper is not False else []),
-                     *middle, Results, Cover]
-        self.on_results = on_results
-        self.on_progress = on_progress             # after each exercise, with the results so far
-        self.last = last or {}
-        self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
-        self.idle_foot = ""
-        self.hush = False              # set when current speech should be cut off
-        self.sessions_done = 0
-        self.glanced = 0.0
-        self.t = 0.0
-        self._reset()
+        return [Idle, *([Who] if self.helper is None else []), *([Support] if self.program is None else []), Uncover,
+                *([Meet] if self.meet and self.helper is not False else []), *middle, Results, Cover]
 
     def _reset(self):
-        self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False)
+        # Until they've said, the plan is for holding on
+        self.plan = self._plan(self.program or "supported")
+        self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False, hold=self.program == "supported")
         self.id = secrets.token_hex(4)             # so that everything saved from one session stays together
         self.results = {}
         self.rows, self.trends = [], []
@@ -377,6 +407,8 @@ class Session:
         if getattr(self.step, "gave_up", False):
             self._reset()
             return
+        if isinstance(self.step, Support):
+            self.plan = self._plan("supported" if self.cal.hold else "confident")
         self._keep_result()
         if self.i + 1 == len(self.plan):
             self.sessions_done += 1
@@ -489,12 +521,13 @@ def speak(voice, session, lines):
 # ---- Recording: keypoints, light level, talking and keys, and with a helper the average colour of what each wears.
 # No images. It's written before anyone has worked out who's who, so a replay tests that too.
 class Recorder:
-    def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None):
+    def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None, program="checkup"):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.f = path.open("w")
         self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm, "meet": True,
-                                 "rest_s": C.REST_S if rest_s is None else rest_s, "helper": helper}) + "\n")
+                                 "rest_s": C.REST_S if rest_s is None else rest_s, "helper": helper,
+                                 "program": program}) + "\n")
 
     def write(self, frame, speaking, keys):
         everyone = {} if frame.bodies is None else {"bodies": [kp.tolist() for kp in frame.bodies], "looks": frame.looks}
@@ -540,11 +573,11 @@ def replay(path, names=None):
     return out
 
 
-def run_sim(person, names=None, recorder=None, max_s=1500, space=None, height_cm=None, helper=True):
+def run_sim(person, names=None, recorder=None, max_s=1500, space=None, height_cm=None, helper=True, program="checkup"):
     """A whole simulated session, as fast as the computer allows. Returns (session, voice, results)."""
     from sim import SimVoice
     voice, out = SimVoice(), []
-    session = Session(names, on_results=out.append, space=space, height_cm=height_cm, helper=helper)
+    session = Session(names, on_results=out.append, space=space, height_cm=height_cm, helper=helper, program=program)
     keys = [SPACE]
     while session.sessions_done == 0:
         frame = person.read(session)
@@ -636,6 +669,7 @@ class PageWindow:
 
 
 def run_window(args):
+    program = "checkup" if args.checkup or (args.space or C.SPACE) == "large" else None
     wake = ears = recorder = None
     if args.sim:
         from sim import SimPair, SimPerson, SimVoice, clumsy_helper
@@ -647,7 +681,7 @@ def run_window(args):
             from voice import Speaker
             voice = Speaker()
         session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm,
-                          helper=True if args.sim_helper else None)
+                          helper=True if args.sim_helper else None, program=program)
         session.idle_text = "Press the button to start."
         session.idle_foot = "Simulation: press space to start"
     else:
@@ -668,11 +702,11 @@ def run_window(args):
             print_results(results, session.last)
 
         session = Session(on_results=finished, on_progress=save, last=R.last_results(args.participant), space=args.space,
-                          height_cm=args.height_cm, past=R.past_values(args.participant))
+                          height_cm=args.height_cm, past=R.past_values(args.participant), program=program)
         if wake is None:
             session.idle_text = "Press the button to start."
         if args.record:
-            recorder = Recorder(args.record, args.space, args.height_cm)
+            recorder = Recorder(args.record, args.space, args.height_cm, program=program)
 
     screen = None
     pending = []
@@ -749,6 +783,8 @@ def main():
     ap.add_argument("--participant", default="guest", help="an ID such as P01, never a name")
     ap.add_argument("--space", choices=list(C.EXERCISES), default=C.SPACE,
                     help="small: facing Renou, no walking. large: side on, with a 3 m walk")
+    ap.add_argument("--checkup", action="store_true",
+                    help="the full set of tests, for every few weeks, instead of an everyday session")
     ap.add_argument("--height-cm", type=float, metavar="CM", help="the person's height, to show reach in cm")
     ap.add_argument("--camera", type=int, help="camera number from `pose_source.py --list`")
     ap.add_argument("--no-mic", "--no-wake", action="store_true", help="keep the mic off; buttons only")

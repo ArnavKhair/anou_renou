@@ -14,6 +14,7 @@ from follow import HandUp
 class Calibration:
     height_cm: float | None = None     # only to turn reach into centimetres
     alone: bool = False                # nobody there to help
+    hold: bool = False                 # they'd like to hold on to their chair today
     # at the chair
     sit_y: float | None = None         # hip height seated
     stand_y: float | None = None       # hip height standing
