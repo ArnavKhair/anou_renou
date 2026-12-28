@@ -33,13 +33,15 @@ def play(person, session, on_state, max_s=1500, answer=MORE):
         voice.now = frame.t
         speak(voice, session, session.update(frame, voice.speaking, keys))
         keys = on_state(state(frame, session, voice, sim=True), frame) or []
-        if session.step.name == "who" and session.step.phase == "running":
+        if session.step.name in ("who", "support") and session.step.phase == "running":
             keys = [answer]
         assert frame.t < max_s, session.step.name
 
 
-@pytest.mark.parametrize("space, legs", [("small", False), ("small", True), ("large", True)])
-def test_every_moment_can_be_shown(space, legs):
+@pytest.mark.parametrize("space, legs, program, answer", [
+    ("small", False, "checkup", MORE), ("small", True, "checkup", MORE), ("large", True, "checkup", MORE),
+    ("small", False, None, SPACE), ("small", True, None, MORE)])       # both everyday sessions, after both questions
+def test_every_moment_can_be_shown(space, legs, program, answer):
     scenes, captions = set(), set()
 
     def check(s, frame):
@@ -50,7 +52,7 @@ def test_every_moment_can_be_shown(space, legs):
             assert s["kp"] is None
         assert s["progress"] is None or 0 <= s["progress"] <= 1.001
 
-    play(SimPerson(legs_visible=legs), Session(space=space), check)
+    play(SimPerson(legs_visible=legs), Session(space=space, program=program), check, answer=answer)
     assert scenes == {"idle", "who", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"}
     assert max(map(len, captions)) < 125, max(captions, key=len)      # three lines at most
 
@@ -183,6 +185,33 @@ def test_who_is_there_has_to_be_answered(key, alone):
     assert state(person.read(session), session, SimVoice())["alone"] == alone
 
 
+@pytest.mark.parametrize("key, program", [(SPACE, "supported"), (MORE, "confident")])
+def test_holding_on_picks_the_session(key, program):
+    person, session = SimPerson(), Session(program=None)
+    session.update(person.read(session), False, [SPACE])
+    while session.step.name != "support":                            # the other question comes first
+        session.update(person.read(session), False, [MORE] if session.step.phase == "running" else [])
+    for _ in range(60):
+        session.update(person.read(session))
+    s = state(person.read(session), session, SimVoice())
+    assert (s["scene"], s["cards"], s["picked"]) == ("who", ("With my chair", "Without it"), None)
+    said = commands(session, False)
+    assert said["yes"] == ["With my chair", "space"] and said["no"] == ["Without it", "more"]
+    session.update(person.read(session), False, [key])
+    assert state(person.read(session), session, SimVoice())["picked"] == (0 if key == SPACE else 1)
+    while session.step.name != "uncover":
+        session.update(person.read(session))
+    assert [c.name for c in session.plan if c.name in app.exercises.ALL] == C.SESSIONS[program]
+    assert session.cal.hold == (key == SPACE) and not session.cal.alone
+    session._reset()                                                 # next time it's asked again
+    assert "support" in [c.name for c in session.plan] and not session.cal.hold
+
+
+def test_the_large_space_only_has_the_check_up():
+    with pytest.raises(SystemExit):
+        Session(space="large", program=None)
+
+
 def test_nobody_answers():
     person, session = SimPerson(), Session(["balance"])
     session.update(person.read(session), False, [SPACE])
@@ -209,7 +238,7 @@ def test_nothing_on_the_tv_can_be_clicked():
 
 
 def test_every_word_on_the_tv_is_a_command_and_a_button():
-    """Whatever the TV offers can be said, and all but "Foot moved" has a button on Renou."""
+    """Whatever the TV offers can be said, and all but the helper's own has a button on Renou."""
     room = (PAGES / "room.html").read_text()
     printed = dict(re.findall(r'data-key="(\w+)" aria-label="([^"]+)"', room))
     offered = set()
@@ -218,13 +247,13 @@ def test_every_word_on_the_tv_is_a_command_and_a_button():
         for label, key in filter(None, [s["button"], *s["small"]]):
             offered.add((label, key))
 
-    play(SimPerson(), Session(["chair_stand", "balance"]), check)
+    play(SimPerson(), Session(["chair_stand", "balance"], program=None), check)
     for label, key in offered:
         if label == "Start":
             continue                       # started with the wake word instead
         assert label.lower() in phrases(), label
         assert key == "foot" or key in printed, label
-        assert key in ("foot", "space") or label == "Someone's with me" or printed[key] in label      # printed as the TV says it
+        assert key in ("foot", "space") or label in ("Someone's with me", "Without it") or printed[key] in label      # printed as the TV says it
     assert {k for _, k in offered} == {"space", "skip", "more", "end", "foot"}
 
 
@@ -400,3 +429,4 @@ def test_hearing_commands(tmp_path):
     assert hear("Just me") == ["just me"] and hear("Someone's with me") == ["someone's with me"]
     assert hear("No") == ["no"] and hear("Yes") == ["yes"]
     assert hear("We could skip lunch today") == [] and hear("Did you finish your tea?") == []
+    assert hear("I helped her with the shopping") == []

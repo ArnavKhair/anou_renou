@@ -6,7 +6,8 @@ the feet in view, when a foot moves. Renou can't tell which stance someone is in
 feet out of view it takes their word for it, and even in view half step and heel to toe look alike.
 
 On one's own there are three stances, not four: standing on one leg needs someone beside you. Holding heel to toe
-is the point that matters for STEADI, and that's still there."""
+is the point that matters for STEADI, and that's still there. The same three with a hand on the chair, but then
+stopping short says nothing about STEADI."""
 import numpy as np
 
 import config as C
@@ -23,11 +24,12 @@ class Balance(Exercise):
     intro = L.BALANCE
     not_ready = L.STAND_FACING
     go = None
+    can_hold = True
 
     def __init__(self, cal):
         super().__init__(cal)
         self.stage = 0
-        self.stances = 3 if cal.alone else 4
+        self.stances = 3 if cal.alone or cal.hold else 4
         self.holds = []
         self.sways = []
         self.use_feet = None           # decided once at the start, so all four stances are judged alike
@@ -45,6 +47,10 @@ class Balance(Exercise):
         self.trace = []
         self.helper_stop = False
         self.still.reset()
+
+    def redo(self):
+        self._new_stance()
+        return True
 
     def legs(self, kp):
         return P.feet_seen(kp)
@@ -175,5 +181,5 @@ class Balance(Exercise):
         passed = sum(h >= C.HOLD_S for h in self.holds)
         self.hud.big = ""
         # STEADI: not holding heel-to-toe for 10 s is the point worth raising
-        self.finish({"holds": self.holds, "passed": passed, "stances": self.stances, "sway": self.sways, "discuss": passed < 3},
+        self.finish({"holds": self.holds, "passed": passed, "stances": self.stances, "sway": self.sways, "discuss": passed < 3 and not self.cal.hold},
                     L.BALANCE_ALL if passed == self.stances else L.BALANCE_STOP)

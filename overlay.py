@@ -6,6 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import config as C
+import lines as L
 import pose as P
 
 W, H = 1280, 720
@@ -85,25 +86,28 @@ def feed(frame, box=FULL):
     elif silhouette:
         m = np.clip(place(frame.mask.astype(np.float32)), 0, 1)[..., None]
         area[:] = (area * (1 - m) + np.array(GREEN[::-1]) * 0.75 * m).astype(np.uint8)
+    if frame.other is not None:
+        skeleton(canvas, frame, box, frame.other, MUTED, 3)
     if frame.kp is not None and not silhouette:
-        skeleton(canvas, frame, box)
+        skeleton(canvas, frame, box, frame.kp, GREEN, 5)
+    if frame.touch:                    # one has hold of the other
+        cv2.circle(canvas, to_screen(frame.touch, frame.aspect, box), 26, AMBER[::-1], 5, cv2.LINE_AA)
     return canvas
 
 
-def skeleton(canvas, frame, box):
-    kp = frame.kp
+def skeleton(canvas, frame, box, kp, colour, wide):
     if frame.image is None or C.FEED_MODE != "video":      # no face to show, so draw a head
         if P.seen(kp, P.NOSE):
             radius = int(0.045 * _placement(frame.aspect, box)[0])
-            cv2.circle(canvas, to_screen(kp[P.NOSE], frame.aspect, box), radius, GREEN[::-1], 5, cv2.LINE_AA)
+            cv2.circle(canvas, to_screen(kp[P.NOSE], frame.aspect, box), radius, colour[::-1], wide, cv2.LINE_AA)
     for a, b in P.BONES:
         if P.seen(kp, a, b):
             p, q = to_screen(kp[a], frame.aspect, box), to_screen(kp[b], frame.aspect, box)
-            cv2.line(canvas, p, q, PAPER[::-1], 9, cv2.LINE_AA)
-            cv2.line(canvas, p, q, GREEN[::-1], 5, cv2.LINE_AA)
+            cv2.line(canvas, p, q, PAPER[::-1], wide + 4, cv2.LINE_AA)
+            cv2.line(canvas, p, q, colour[::-1], wide, cv2.LINE_AA)
     for i in {i for bone in P.BONES for i in bone}:
         if P.seen(kp, i):
-            cv2.circle(canvas, to_screen(kp[i], frame.aspect, box), 6, INK[::-1], -1, cv2.LINE_AA)
+            cv2.circle(canvas, to_screen(kp[i], frame.aspect, box), wide + 1, INK[::-1], -1, cv2.LINE_AA)
 
 
 # ---- screens -------------------------------------------------------------
@@ -193,7 +197,8 @@ def results(rows):
     y = 150
     for label, value, note, discuss in rows:
         mid = y + gap / 2
-        draw.text((70, mid), label, font=font(36), fill=MUTED, anchor="lm")
+        small = next(s for s in (36, 30, 26) if draw.textlength(label, font=font(s)) <= 350 or s == 26)
+        draw.text((70, mid), label, font=font(small), fill=MUTED, anchor="lm")
         size = next(s for s in (50, 44, 38, 32) if draw.textlength(value, font=font(s, True)) <= 330 or s == 32)
         draw.text((440, mid), value, font=font(size, True), fill=INK, anchor="lm")
         if note:
@@ -218,6 +223,8 @@ def draw_session(frame, session):
     """The right screen for wherever the session is."""
     step = session.step
     if session.paused:
+        if session.paused == "helper":
+            return message("Paused", L.TROUBLE[session.trouble], camera_on=True)
         if session.paused == "covered":
             return message("Paused", "The camera is covered. Uncover it to start this part again.")
         return message("Paused", "Take your time. Press the button to start this part again.",

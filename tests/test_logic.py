@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import config as C  # noqa: E402
 import lines as L  # noqa: E402
 import results as R  # noqa: E402
-from app import Recorder, Session, replay, run_sim  # noqa: E402
-from sim import SimPerson  # noqa: E402
+from app import SPACE, Recorder, Session, replay, run_sim, speak  # noqa: E402
+from pose_source import CameraSource  # noqa: E402
+from sim import SimPerson, SimVoice  # noqa: E402
 
 
 def test_full_session_large_space():
@@ -165,6 +166,37 @@ def test_turn_times():
     assert out["turn"]["left"] == pytest.approx(7.0, abs=0.5)
 
 
+@pytest.mark.parametrize("habit", [{}, {"turn_early": 1.0}, {"turn_short": 40}, {"turn_early": 1.0, "turn_short": 40},
+                                   {"look_round": True}])
+@pytest.mark.parametrize("seconds", [0.9, 1.6, 4.0])
+def test_quick_turns_are_caught(habit, seconds):
+    """Quick turners set off before "Go!" and stop before they're quite square. It's over as soon as they've stopped."""
+    person = SimPerson(turn_seconds=(seconds, seconds), legs_visible=False, **habit)
+    session, voice, out = run_sim(person, ["turn"])
+    assert out["turn"]["right"] == pytest.approx(seconds, abs=0.2 + 0.15 * seconds)
+    assert out["turn"]["left"] == pytest.approx(seconds, abs=0.2 + 0.15 * seconds)
+    said = [(t, text) for t, text in voice.said]
+    done = next(t for t, text in said if text == L.TURN_REST)
+    assert done - person.told[0] < seconds + 9           # it used to sit there for another 25 seconds
+    assert (L.GO in [text for _, text in said]) == ("turn_early" not in habit)
+
+
+def test_turning_back_half_way_is_not_a_full_turn():
+    _, _, out = run_sim(SimPerson(turn_half=True, legs_visible=False), ["turn"])
+    assert (out["turn"]["right"], out["turn"]["left"]) == (None, None)
+
+
+def test_a_slow_turn_with_a_pause_counts_in_full():
+    class Pauses(SimPerson):
+        def _turn(self, step):
+            if step.go_t is None or step.sub != "turning":
+                return 0.0
+            t = self.t - step.go_t - 0.5                 # 40 degrees a second, with 2 seconds' rest at 40 degrees
+            return math.radians(min(max(40 * (min(t, 1) + max(t - 3, 0)), 0), 360))
+    _, _, out = run_sim(Pauses(legs_visible=False), ["turn"])
+    assert out["turn"]["right"] == pytest.approx(11, abs=0.6)
+
+
 def test_turn_not_guessed_when_back_looks_like_front():
     _, _, out = run_sim(SimPerson(back_mistaken=True, legs_visible=False), ["turn"])
     assert (out["turn"]["right"], out["turn"]["left"]) == (None, None)
@@ -214,11 +246,12 @@ def test_standing_still_is_not_marching():
 
 
 class Jittery(SimPerson):
-    """A poor camera picture, plus the small sway everyone has when standing."""
+    """A poor camera picture, plus the small sway everyone has when standing. Steadied, as every camera picture is."""
     def read(self, session):
         frame = super().read(session)
         if frame.kp is not None:
             frame.kp[:, 0] += 0.02 * 0.2 * math.sin(2 * math.pi * 0.4 * frame.t)
+        frame.bodies, frame.kp = [] if frame.kp is None else [frame.kp], None
         return frame
 
 
@@ -229,8 +262,12 @@ def test_jittery_camera(noise):
     assert out["chair_stand"]["count"] == person.truth["chair_stand"]
     assert out["balance"]["holds"] == [10.0] * 4
     assert abs(out["step_test"]["steps"] - person.truth["swings"]) <= 5
-    _, _, out = run_sim(Jittery(noise=noise, step_rate=0.0, knee_lift=0.0, legs_visible=False), ["step_test"])
-    # Standing still: noise alone mustn't look like marching
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_jitter_alone_is_not_marching(seed):
+    """Up to about 5 times the jitter of the real tracker. At 10 times, standing still can count as steps (see README)."""
+    _, _, out = run_sim(Jittery(noise=0.003, seed=seed, step_rate=0.0, knee_lift=0.0, legs_visible=False), ["step_test"])
     assert out["step_test"]["steps"] <= 3
 
 
@@ -288,3 +325,75 @@ def test_everything_said_was_recorded_ahead_unless_it_has_a_number():
     late = {part for part in said if not any(c.isdigit() for c in part)} - set(L.fixed())
     assert not late
     assert max(map(len, said | set(L.fixed()))) < 100
+
+
+def test_saved_after_every_exercise(tmp_path):
+    """If Renou stops halfway, the finished exercises are already in the file, on one line per session."""
+    seen = []
+
+    def save(results):
+        R.save("P01", results, tmp_path, session=session.id)
+        seen.append([list(entry["results"]) for entry in R.history("P01", tmp_path)])
+
+    R.save("P01", {"step_test": {"steps": 80}}, tmp_path)         # an earlier session, from before lines had an id
+    session = Session(["arm_raise", "turn"], helper=True, on_progress=save)
+    person, voice, keys = SimPerson(), SimVoice(), [SPACE]
+    for _ in range(2):
+        first = session.sessions_done
+        while session.sessions_done == first:
+            frame = person.read(session)
+            voice.now = frame.t
+            speak(voice, session, session.update(frame, voice.speaking, keys))
+            keys = [SPACE] if session.step.name == "idle" else []
+    one, two = ["arm_raise"], ["arm_raise", "turn"]
+    assert seen == [[["step_test"], one], [["step_test"], two],
+                    [["step_test"], two, one], [["step_test"], two, two]]
+    assert [p.name for p in tmp_path.iterdir()] == ["P01.jsonl"]
+
+
+def test_tracker_is_started_again_before_it_runs_out():
+    """MediaPipe leaves memory behind for every picture until it's closed (TRACKER_MAX in config.py)."""
+    class Tracker:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    made = []
+    source = object.__new__(CameraSource)
+    source.new_landmarker = lambda: made.append(Tracker()) or made[-1]
+    source.landmarker, source.tracked, source.on_gpu = source.new_landmarker(), C.TRACKER_TIDY, True
+    source.refresh(after=C.TRACKER_TIDY)
+    assert len(made) == 1
+    source.refresh()                                              # a rest
+    assert source.landmarker is made[1] and made[0].closed and not made[1].closed and source.tracked == 0
+    source.refresh()                                              # nothing to clear
+    source.tracked, source.on_gpu = C.TRACKER_MAX + 1, False      # only the graphics chip does this
+    source.refresh()
+    assert len(made) == 2
+    assert C.TRACKER_MAX < 16384 / 2
+
+
+def test_body_is_not_tracked_during_a_rest(monkeypatch):
+    """The skeleton is off for the break, on again for the next exercise, and the results don't change."""
+    def run(track_rests):
+        out, tracked = [], {}
+        session = Session(["arm_raise", "turn"], helper=True, on_results=out.append)
+        person, voice, keys = SimPerson(), SimVoice(), [SPACE]
+        while not session.sessions_done:
+            step, needed = session.step.name, session.needs_body
+            frame = person.read(session)
+            if not needed and not (track_rests and step == "rest"):
+                frame.kp = None
+            tracked.setdefault(step, set()).add(needed)
+            voice.now = frame.t
+            speak(voice, session, session.update(frame, voice.speaking, keys))
+            keys = []
+        return out[0], tracked
+
+    results, tracked = run(track_rests=False)
+    assert tracked["rest"] == {False} and tracked["arm_raise"] == tracked["turn"] == tracked["sit"] == {True}
+    assert tracked["idle"] == tracked["results"] == {False}
+    assert all(results.values()) and results == run(track_rests=True)[0]
+    monkeypatch.setattr(C, "FEED_MODE", "skeleton")               # no picture: the drawn person stays on screen
+    assert run(track_rests=False)[1]["rest"] == {True}

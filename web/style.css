@@ -122,7 +122,7 @@ h1 { font-weight: 600; letter-spacing: -.025em; }
 #who .cap { width: 4.2rem; height: 4.2rem; border: 0; background: var(--grey-900); color: #ffffff; }
 #who .cap.space { background: var(--cta); color: var(--cta-ink); }
 #who .cap svg { width: 55%; height: 55%; }
-#who.chosen[data-alone=true] .more, #who.chosen[data-alone=false] .space { opacity: .3; }
+#who.chosen[data-picked='0'] .more, #who.chosen[data-picked='1'] .space { opacity: .3; }
 [data-scene=who] :is(#lens, #status) { display: none; }
 [data-scene=who] #what { width: 28rem; }
 [data-scene=who] #title { font-size: 5rem; text-wrap: balance; }

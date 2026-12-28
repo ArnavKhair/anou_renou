@@ -7,12 +7,14 @@ import config as C
 import lines as L
 import pose as P
 from exercises.base import Step
+from follow import HandUp
 
 
 @dataclass
 class Calibration:
     height_cm: float | None = None     # only to turn reach into centimetres
     alone: bool = False                # nobody there to help
+    hold: bool = False                 # they'd like to hold on to their chair today
     # at the chair
     sit_y: float | None = None         # hip height seated
     stand_y: float | None = None       # hip height standing
@@ -87,8 +89,8 @@ class _Calibrate(Step):
             return
         if self.told_at is None:
             self.told_at = frame.t
-        problem = self.problem(frame.kp)
-        self.hud.hint = problem or L.STAY
+        problem = L.TROUBLE.get(frame.trouble) or self.problem(frame.kp)
+        self.hud.hint = L.TROUBLE_NOW.get(frame.trouble) or problem or L.STAY
         self.hud.live = {"checks": self.checks(frame.kp, problem), "still": round(self.still.share, 2)}
         if problem or frame.t - self.told_at < C.CAL_SETTLE_S:
             self.still.reset()
@@ -121,6 +123,55 @@ class _Calibrate(Step):
 
     def store(self, kp, hip):
         raise NotImplementedError
+
+
+class Meet(Step):
+    """With a helper there are two people in the picture. Whoever lifts a hand is the one to follow, all session."""
+    name, title = "meet", "Getting set up"
+
+    def __init__(self, cal):
+        super().__init__(cal)
+        self.hand = HandUp()
+        self.found = None              # the body's number, for the session to lock on to
+        self.asked = self.alone_since = None
+        self.times = 0                 # asked again this often
+        self.hud.caption = L.split(L.MEET)[-1]
+
+    def update(self, frame, speaking):
+        bodies = frame.bodies if frame.bodies is not None else [] if frame.kp is None else [frame.kp]
+        if self.phase == "intro":
+            self.say(L.MEET)
+            self.phase, self.asked = "running", frame.t
+        elif self.phase == "outro":
+            self.done = not speaking
+        else:
+            self._look(frame.t, bodies, speaking)
+
+    def _look(self, t, bodies, speaking):
+        self.found = self.hand.update(t, bodies)
+        share = self.hand.share
+        # The other way, once it's been offered: the only one in the picture
+        if self.found is None and self.times and not speaking and len(bodies) == 1 and not share:
+            self.alone_since = t if self.alone_since is None else self.alone_since
+            share = min((t - self.alone_since) / C.MEET_ALONE_S, 1.0)
+            if share >= 1:
+                self.found = 0
+        else:
+            self.alone_since = None
+        self.hud.live = {"still": round(share, 2)}
+        self.hud.hint = L.MEET_BOTH if self.hand.both else L.STAY if share else ""
+        if self.found is not None:
+            self.say(L.MET)
+            self.hud.hint, self.phase = L.split(L.MET)[0], "outro"
+        elif speaking:
+            self.asked = t
+        elif t - self.asked > C.REPROMPT_S:
+            self.asked = t
+            if self.hand.both:
+                self.say(L.MEET_BOTH)
+            else:
+                self.say(f"{L.MEET_AGAIN} {L.MEET_OTHERWISE}")
+                self.times += 1
 
 
 class SitCalibration(_Calibrate):

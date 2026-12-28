@@ -9,6 +9,13 @@
 # "small" = laptop 1.5-2 m in front of the person, who faces it. Nothing needs a walk.
 # "large" = side on at 4-5 m with a 3 m walk, then facing the camera.
 SPACE = "small"                # or `app.py --space large`
+# The two everyday sessions, both for the small space. Renou asks "Would you like to hold on to your chair today?":
+# yes = "supported", no = "confident". Change what's in them, or the order, here.
+SESSIONS = {
+    "supported": ["arm_raise", "easy_stand", "heel_raise", "balance", "side_step", "short_march"],
+    "confident": ["arm_raise", "chair_stand", "heel_raise", "balance", "side_step", "back_step", "turn", "step_test"],
+}
+# The check-up, every few weeks: `app.py --checkup`. The large space only has this one.
 # Remove a test by deleting its name. "dual_task" (march, then march while counting) can be added to either.
 EXERCISES = {
     "small": ["chair_stand", "arm_raise", "five_stand", "balance", "turn", "reach", "step_test"],
@@ -23,10 +30,16 @@ REPROMPT_S = 12.0              # repeat an instruction if nothing happens
 CAMERA = None                  # None = find the Mac's built-in camera; or an index from `pose_source.py --list`
 CAMERA_SIZE = (1280, 720)
 FEED_MODE = "video"            # "video", "skeleton" or "silhouette" (a drawn figure, no video)
+HELPER_SIZE = (960, 540)       # with a helper two people are tracked, in a picture this size: as exact, and half the memory
 SCREEN_VIDEO_W = 1120          # the camera picture is shrunk to this for the screen; measuring uses the full one
 MIRROR = True                  # show the feed like a mirror (doesn't affect measurements)
 POSE_MODEL_BEST = "models/pose_landmarker_heavy.task"   # most accurate; needs the Mac's graphics chip
 POSE_MODEL = "models/pose_landmarker_full.task"         # used where that can't run
+# On the graphics chip, MediaPipe leaves a picture's worth of memory behind for every person in every picture, and
+# macOS stops the program at 16,384 of them, about 9 minutes (half that with a helper). Starting the tracker again (0.4 s) clears them.
+# That happens at every rest, at the start of any other step after this many pictures, and at the latest after TRACKER_MAX.
+TRACKER_TIDY = 1800            # [GUESS] about a minute
+TRACKER_MAX = 6000             # over 3 minutes: longer than any one exercise, so none is interrupted
 MIN_VISIBILITY = 0.5           # [GUESS] keypoints below this count as not seen
 
 # Shutter. A dark picture OR a flat one (light glowing through a sticky note) counts as covered.
@@ -42,6 +55,28 @@ STEADY_SPEED_CUTOFF = 3.0      # [GUESS] Hz
 STEADY_JUMP = 0.18             # [GUESS] torso-lengths a joint may land from where it was heading, per picture at 30 fps
 STEADY_DOUBT_FRAMES = 4        # [GUESS] pictures that must agree before a jump is believed
 STEADY_GAP_S = 0.25            # [GUESS] keep showing a joint this long after losing sight of it
+
+# ---- With a helper: following the right person (follow.py) ----------------
+# Distances are in torso-lengths. Colours are compared in Lab, where about 2 is the smallest difference anyone sees
+HAND_UP = 0.30                 # [GUESS] a hand this far above the shoulders is up
+HAND_UP_S = 1.0                # [GUESS] held this long, it says "it's me"
+MEET_ALONE_S = 3.0             # [GUESS] if lifting a hand is hard: the only one in the picture for this long
+HELPER_LOOK_S = 0.1            # [GUESS] while the helper is out of sight, look for them this often
+SAME_BODY = 0.35               # [GUESS] middles closer than this = the same body found twice (second.py)
+FOLLOW_SAME_LOOK = 15.0        # [GUESS] clothes this alike can be the same person's
+FOLLOW_LOOKS_APART = 12.0      # [GUESS] two people's clothes must differ this much for colour to tell them apart
+FOLLOW_CLOSE = 0.9             # [GUESS] the helper's middle this close sideways = they overlap
+FOLLOW_UNSURE_S = 1.5          # [GUESS] someone's there but it may not be the person, for this long
+BLOCKED_S = 0.5                # [GUESS] the helper in front for this long during an exercise: pause, and do it again
+GLANCE_S = 0.3                 # [GUESS] a rest isn't tracked, but with a helper Renou looks this often to keep up with who's who
+CLEAR_S = 1.0                  # [GUESS] in clear view this long before going again
+REDO_MAX = 2                   # [GUESS] whole exercises are done again at most this often; after that, low confidence
+TOUCH = 0.12                   # [GUESS] a hand this close to the other person is on them
+TOUCH_S = 0.5                  # [GUESS] ...for this long: the exercise is marked as assisted
+TOUCH_HIDDEN_S = 1.0           # [GUESS] ...or this long if one of the hands is out of sight, so it's worked out, not seen
+TOUCH_HELD = 0.65              # [GUESS] the helper's raised hand this close to where the person's went out of sight: holding it
+TOUCH_ARM_OUT = 25.0           # [GUESS] degrees; an arm nearer to straight down than this is just hanging
+TOUCH_DEPTH = 0.30             # [GUESS] bodies differing more in size (this is about a third) are too far apart to touch
 
 # ---- Voice ---------------------------------------------------------------
 VOICE = "af_heart"             # try "af_bella" (American) or "bf_emma" (British); then run setup_models.py again
@@ -69,6 +104,8 @@ ALSO_SAY = {
     "Done": ["i'm done", "finish"],
     "Skip": ["skip this", "skip it"],
     "More rest": ["more time"],
+    "With my chair": ["yes", "with the chair", "hold on"],
+    "Without it": ["no", "without", "without the chair"],
     "Finish": ["finish here", "not now"],
     "Foot moved": ["the foot moved"],
 }
@@ -147,6 +184,11 @@ ARM_MAX_S = 20.0               # [GUESS] give up
 # ---- Turn on the spot ----------------------------------------------------
 TURN_EDGE = 0.90               # [GUESS] shoulder width share where the clock starts and stops
 TURN_AWAY = -0.50              # [GUESS] shoulders this far reversed = back to the camera
+TURN_NOSE = 0.10               # [GUESS] nose this far to one side of the shoulders, torso-lengths
+TURN_STILL_S = 1.0             # [GUESS] standing still this long before setting off = that's how squarely they stand
+TURN_END = 0.50                # [GUESS] all the way round, more or less facing Renou again...
+TURN_STOP_S = 1.0              # [GUESS] ...and stopped for this long = finished, even if not quite square
+TURN_STILL_TOL = 0.08          # [GUESS] change in shoulder width allowed while still
 TURN_PAUSE_S = 3.0             # [GUESS] wait before speaking if the turn was lost
 TURN_MAX_S = 25.0              # [GUESS] give up
 
@@ -161,6 +203,28 @@ REACH_STEP_ANKLE = 0.20        # [GUESS] only with feet in view
 REACH_MAX_S = 12.0             # [GUESS]
 REACH_FLAG_CM = 15.0           # Duncan 1992: 6 inches or less
 TORSO_PER_HEIGHT = 0.288       # shoulder-to-hip share of body height (standard body proportions)
+
+# ---- Heel raises, side steps, steps back and easy stands (reps.py) ---------
+# Tried with the real pose model on three 3D-drawn people, 2 to 2.6 m away. Heel raises: 3 cm up measured 0.07, lifting
+# both arms up to 0.05, standing still under 0.01. A 20 cm step to the side measured 0.5. A 15 cm step back measured
+# 0.04 to 0.06, and swaying hard up to 0.04, so steps back are only ever "about".
+REPS = 10                      # Otago: 10 heel raises, 10 steps
+EASY_STANDS = 5                # Otago level A: 5 stands with both hands for support
+HEEL_UP = 0.055                # [GUESS] shoulders and hips both this much higher = up on the toes (about 2.5 cm)
+HEEL_STILL = 0.02              # [GUESS] movement allowed while flat on the floor
+SIDE_OUT = 0.25                # [GUESS] shoulders and hips this far to the side = a step (about 12 cm)
+BACK_OUT = 0.035               # [GUESS] looking this much smaller = a step back (about 10 cm, from 2 m away)
+BACK_STILL = 0.015             # [GUESS]
+STEP_STILL = 0.06              # [GUESS] movement allowed between steps
+REP_BACK = 0.45                # [GUESS] back to less than this share of how far they went = done
+REP_BACK_MAX = 0.6              # [GUESS] ...and nearer than this share of the distance that counts
+REP_STILL_S = 1.0              # [GUESS] still this long = this is where they rest
+REP_STAYED_S = 4.0             # [GUESS] out for this long and still = they've moved, so start from here
+REPS_STOPPED_S = 20.0          # [GUESS] nothing for this long = they've had enough
+SIDE_SWAP_S = 3.0              # [GUESS] time to walk round to the other side of the chair
+
+# ---- Easy march ----------------------------------------------------------
+SHORT_MARCH_S = 45.0           # [GUESS]
 
 # ---- Dual-task march (off unless listed in EXERCISES) ---------------------
 DUAL_S = 30.0                  # [GUESS] length of each half

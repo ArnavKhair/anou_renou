@@ -18,7 +18,8 @@ import numpy as np
 
 import config as C
 from pose import Frame
-from steady import Steady
+from follow import Follow, clothes
+from second import outline, paint_out, someone_else
 
 HERE = Path(__file__).parent
 
@@ -47,6 +48,10 @@ def find_builtin():
 
 
 class CameraSource:
+    people = looking_for = 1   # the app asks for two when there's a helper
+    second = None              # with a helper, a tracker of their own (second.py)
+    helper_seen, looked_again = False, -1.0
+
     def __init__(self, camera=None):
         import cv2
         import mediapipe as mp
@@ -71,8 +76,10 @@ class CameraSource:
                 "reopen Terminal. `python pose_source.py --list` shows the cameras.")
 
         self.want_mask = C.FEED_MODE == "silhouette"
-        self.landmarker = self._landmarker(vision, tasks.BaseOptions, model)
-        self.steady = Steady()
+        self.model = None
+        self.new_landmarker = lambda: self._landmarker(vision, tasks.BaseOptions, model)
+        self.landmarker = self.new_landmarker()
+        self.tracked = 0           # pictures since the tracker was started; see TRACKER_MAX in config.py
         self.start = time.monotonic()
         self.last_ms = -1
         self.pose_on = True        # the app turns this off outside sessions
@@ -90,14 +97,29 @@ class CameraSource:
                     num_poses=1,
                     output_segmentation_masks=self.want_mask,
                 ))
-                if path != best:
+                if path != best and path != self.model:
                     print("Using the smaller pose model, so the skeleton may be less exact. "
                           "`python setup_models.py` downloads the better one.")
-                self.on_gpu = delegate == gpu
+                self.model, self.on_gpu = path, delegate == gpu
                 return landmarker
             except Exception as e:
                 problem = e
         raise SystemExit(f"The pose model wouldn't start: {problem}")
+
+    def refresh(self, after=0):
+        """Starts the trackers again if they've done more than `after` pictures, to clear the memory they leave behind.
+        Takes about 0.4 s each, so it's best done when nothing is being measured."""
+        if self.on_gpu and self.tracked > after:
+            self._restart()
+
+    def _restart(self):
+        old = self.landmarker, self.second
+        self.landmarker = self.new_landmarker()
+        self.second = self.new_landmarker() if self.people > 1 else None
+        self.helper_seen = False
+        for tracker in filter(None, old):
+            tracker.close()
+        self.tracked = 0
 
     def _open(self, camera, wait_s=30):
         """Opens the camera. The first time, macOS asks for permission and OpenCV fails straight
@@ -113,7 +135,8 @@ class CameraSource:
         return cap
 
     def read(self):
-        """Next Frame, or None once the camera has stopped."""
+        """Next Frame, or None once the camera has stopped. It has everyone in the picture in `bodies`; which of them
+        is the person, and the steadying, are up to follow.py."""
         ok, image = self.cap.read()
         while not ok:
             self.misses += 1
@@ -132,26 +155,57 @@ class CameraSource:
         return frame
 
     def _pose(self, frame, aspect):
+        if self.people != self.looking_for:
+            self.looking_for = self.people
+            self._restart()
+        self.refresh(after=C.TRACKER_MAX)
+        self.tracked += 1
+        image = frame.image
+        if self.people > 1 and image.shape[0] > C.HELPER_SIZE[1]:
+            image = self.cv2.resize(image, (round(C.HELPER_SIZE[1] * aspect), C.HELPER_SIZE[1]), interpolation=self.cv2.INTER_AREA)
+        ms = self.last_ms = max(int(frame.t * 1000), self.last_ms + 1)      # must always increase
+        found = [self._find(self.landmarker, image, ms, aspect)]
+        if self.second:
+            found.append(self._find_other(image, ms, aspect, found[0]))
+        found = [f for f in found if f]
+        frame.bodies = [kp for kp, _ in found]
+        if self.people > 1:
+            frame.looks = [clothes(image, kp) for kp in frame.bodies]
+        if self.want_mask and found:
+            frame.masks = [mask for _, mask in found]
+
+    def _find_other(self, image, ms, aspect, first):
+        """Whoever the first tracker isn't following. While it's looking, that person is painted out of the picture."""
+        mask = outline(first[0], aspect) if first else None
+        if not self.helper_seen:
+            if 0 <= ms - self.looked_again < 1000 * C.HELPER_LOOK_S:      # painting takes time, so not every picture
+                return None
+            self.looked_again = ms
+            image = paint_out(image, mask) if first else image
+        other = self._find(self.second, image, ms, aspect)
+        if other and first and not someone_else(other[0], first[0], mask):
+            other = None
+        self.helper_seen = other is not None
+        return other
+
+    def _find(self, tracker, image, ms, aspect):
+        """(joints, mask) of the one body this tracker follows, or None."""
         # The graphics chip needs the fourth channel
-        rgb = self.cv2.cvtColor(frame.image, self.cv2.COLOR_BGR2RGBA if self.on_gpu else self.cv2.COLOR_BGR2RGB)
+        rgb = self.cv2.cvtColor(image, self.cv2.COLOR_BGR2RGBA if self.on_gpu else self.cv2.COLOR_BGR2RGB)
         kind = self.mp.ImageFormat.SRGBA if self.on_gpu else self.mp.ImageFormat.SRGB
-        ms = max(int(frame.t * 1000), self.last_ms + 1)      # must always increase
-        self.last_ms = ms
-        out = self.landmarker.detect_for_video(
-            self.mp.Image(image_format=kind, data=rgb), ms)
+        out = tracker.detect_for_video(self.mp.Image(image_format=kind, data=rgb), ms)
         if not out.pose_landmarks:
-            return
+            return None
         raw = np.array([[p.x * aspect, p.y, p.visibility] for p in out.pose_landmarks[0]])
         # A joint guessed outside the picture isn't a measurement
         outside = (raw[:, 0] < 0) | (raw[:, 0] > aspect) | (raw[:, 1] < 0) | (raw[:, 1] > 1)
         raw[outside, 2] = 0.0
-        frame.kp = self.steady(frame.t, raw).round(5)
-        if self.want_mask and out.segmentation_masks:
-            frame.mask = np.squeeze(out.segmentation_masks[0].numpy_view()).copy()
+        return raw.round(5), np.squeeze(out.segmentation_masks[0].numpy_view()).copy() if self.want_mask and out.segmentation_masks else None
 
     def close(self):
         self.cap.release()
-        self.landmarker.close()
+        for tracker in filter(None, (self.landmarker, self.second)):
+            tracker.close()
 
 
 def preview(camera):
@@ -160,13 +214,14 @@ def preview(camera):
     import pose as P
     from calibrate import framing_problem
 
-    src = CameraSource(camera)
+    src, follow = CameraSource(camera), Follow()
     times = []
     print("Press q in the window to quit.")
     while True:
         frame = src.read()
         if frame is None:
             break
+        follow(frame)
         times = (times + [frame.t])[-30:]
         fps = (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else 0
         state = "COVERED" if frame.covered else (framing_problem(frame.kp) or "Framing is good")

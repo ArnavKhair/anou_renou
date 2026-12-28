@@ -17,6 +17,7 @@ NOSE = 0
 L_SHOULDER, R_SHOULDER = 11, 12
 L_ELBOW, R_ELBOW = 13, 14
 L_WRIST, R_WRIST = 15, 16
+L_INDEX, R_INDEX = 19, 20
 L_HIP, R_HIP = 23, 24
 L_KNEE, R_KNEE = 25, 26
 L_ANKLE, R_ANKLE = 27, 28
@@ -36,11 +37,19 @@ BONES = [
 class Frame:
     """What every pose source hands over, whichever camera is behind it."""
     t: float                          # seconds, only ever increasing
-    kp: np.ndarray | None = None      # 33 x 3: x, y, visibility. None = nobody seen
+    kp: np.ndarray | None = None      # 33 x 3: x, y, visibility. None = the person isn't seen
     brightness: float = 120.0
     contrast: float = 50.0
     image: np.ndarray | None = None   # BGR, for display only, never saved
     mask: np.ndarray | None = None    # person mask, only in silhouette mode
+    # Everyone in the picture, straight from the pose model. None = this source only ever sees the person.
+    # follow.py works out who is who, and fills in kp, other and trouble
+    bodies: list | None = None
+    looks: list | None = None         # the colour of each one's clothes
+    masks: list | None = None
+    other: np.ndarray | None = None   # the helper
+    touch: tuple | None = None        # where one of them has held on to the other for long enough to count as help
+    trouble: str = ""                 # "blocked": the helper is in front of the person. "unsure": can't tell who's who
     aspect: float = 16 / 9
     depth: np.ndarray | None = None   # metres per keypoint; filled in from Level 2 on
 

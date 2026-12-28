@@ -138,22 +138,32 @@ function march(t, rate = .8, lift = .13) {
     const f = [s * .058, .04 + u * lift, u * .03]; f.knee = [s * .06, .285 + u * lift * 1.1, .02 + u * .2]; f.toe = [s * .01, -.02 - u * .02, .09]; return f; };
   return body({ feet: [foot(0), foot(1)], side: .035 * Math.sin(2 * Math.PI * rate * t + Math.PI), arms: "swing", reach: .35 * Math.sin(2 * Math.PI * rate * t) });
 }
+// Out and back, with a moment's wait at the far end: 0 where they started, 1 there
+const there = (t, period) => { const p = (t / period) % 1; return p < .3 ? ease(p / .3) : p < .55 ? 1 : p < .9 ? 1 - ease((p - .55) / .35) : 0; };
+// A hand resting on the back of a chair that's to one side of them: x is where the chair's middle is
+const BESIDE = .30, holding = (j, up = 0) => { const i = 0; j.W[i] = [BESIDE - .06, .53, -.02]; j.E[i] = [.185, .60 + up / 2, -.05]; return j; };
 const STANCE = [
   [[.03, .04, 0], [-.03, .04, 0]], [[.03, .04, .045], [-.03, .04, -.045]],
   [[.004, .04, .07], [-.004, .04, -.07]], [[.012, .04, 0], [-.05, .13, -.05]]];
 
-function demo(name, t, stage = 0) {
-  const hold = (t % 6), up = ease(hold / 1.6) * ease((5.4 - hold) / 1.6);
+function demo(name, t, stage = 0, hold = false) {
+  const beat = t % 6, up = ease(beat / 1.6) * ease((5.4 - beat) / 1.6);
   switch (name) {
+    case "meet": return { j: body({ raise: [8 + 160 * ease((t % 5 - .5) / 1.2) * ease((4.8 - t % 5) / .8), 8] }), yaw: 0, tall: 1 };
     case "sit": return { j: sitStand(1 - ease((t % 5 - .6) / 1.7), "down"), yaw: .85, chair: 1 };
     case "stand": return { j: sitStand(ease((t % 5 - .6) / 1.7), "down"), yaw: .85, chair: 1 };
     case "chair_stand": return { j: sitStand(upDown(t, 3.2)), yaw: .95, chair: 1 };
     case "five_stand": return { j: sitStand(upDown(t, 2.3)), yaw: .95, chair: 1 };
-    case "arm_raise": return { j: body({ raise: [8 + 152 * up, 8 + 152 * up] }), yaw: 0 };
+    case "arm_raise": {
+      const raise = [8 + 152 * up, 8 + 152 * up];
+      if (!hold) return { j: body({ raise }), yaw: 0 };
+      return { j: body({ hip: [0, .30, SEAT], raise }), yaw: .35, chair: 1 };
+    }
     case "balance": {
       const feet = STANCE[stage].map(f => [...f]);
       const w = Math.sin(t * 1.7) * .012 + Math.sin(t * 2.9) * .006;
-      return { j: body({ feet, side: w, raise: stage === 3 ? [48 + w * 500, 48 - w * 500] : [22, 22] }), yaw: .45 };
+      const j = body({ feet, side: w, raise: stage === 3 ? [48 + w * 500, 48 - w * 500] : [22, 22] });
+      return { j: hold ? holding(j) : j, yaw: hold ? .3 : .45, beside: hold };
     }
     case "turn": {
       const p = t % 12, a = p < 5 ? -ease((p - .5) / 4) : p < 6.5 ? -1 : ease((p - 7) / 4) - 1;
@@ -162,6 +172,24 @@ function demo(name, t, stage = 0) {
       return { j: body({ feet: [[.055, .04 + Math.max(s, 0), 0], [-.055, .04 + Math.max(-s, 0), 0]], raise: [14, 14] }), yaw: a * 2 * Math.PI, circle: 1 };
     }
     case "reach": return { j: body({ hip: [0, .52, -.05 * up], lean: .62 * up, arms: "reach", feet: [[.05, .04, 0], [-.05, .04, 0]] }), yaw: 1.35, reach: up };
+    case "easy_stand": return { j: sitStand(upDown(t, 5), "down"), yaw: .95, chair: 1 };
+    case "heel_raise": {
+      const up = .05 * there(t, 3.2), foot = s => { const f = [s * .055, .04 + up, -.01]; f.toe = [s * .012, -.015 - up, .10]; return f; };
+      const j = body({ hip: [0, .525 + up, 0], feet: [foot(1), foot(-1)], raise: [12, 12] });
+      return { j: hold ? holding(j, up) : j, yaw: hold ? .3 : .6, beside: hold };
+    }
+    case "side_step": {                             // one foot goes and comes back; the hips go half way
+      const n = Math.floor(t / 2.8), way = hold ? -1 : n % 2 ? 1 : -1, u = there(t, 2.8), lift = .035 * Math.sin(Math.PI * u), at = way * .2 * u;
+      const feet = [[.055, .04, 0], [-.055, .04, 0]], i = way > 0 ? 0 : 1; feet[i] = [feet[i][0] + at, .04 + lift, 0];
+      const j = body({ hip: [at * .55, .525 - .014 * u, 0], feet, raise: [16, 16] });
+      return { j: hold ? holding(j) : j, yaw: 0, beside: hold };
+    }
+    case "back_step": {
+      const n = Math.floor(t / 2.8), u = there(t, 2.8), i = n % 2, feet = [[.055, .04, 0], [-.055, .04, 0]];
+      feet[i] = [feet[i][0], .04 + .035 * Math.sin(Math.PI * u), -.24 * u];
+      return { j: body({ hip: [0, .525 - .018 * u, -.12 * u], feet, raise: [12, 12] }), yaw: 1.1 };
+    }
+    case "short_march": { const j = march(t, .65, .085); return { j: holding(j), yaw: .3, beside: 1 }; }
     case "step_test": case "dual_task": return { j: march(t), yaw: .5 };
     case "tug": {
       const p = t % 11, far = 1.15, z = p < 1.2 ? 0 : p < 4.6 ? far * ease((p - 1.2) / 3.4) : p < 5.4 ? far : p < 8.8 ? far * (1 - ease((p - 5.4) / 3.4)) : 0;
@@ -177,11 +205,11 @@ function demo(name, t, stage = 0) {
   }
 }
 
-function drawDemo(g, w, h, name, t, stage, tones, shade, small) {
+function drawDemo(g, w, h, name, t, stage, tones, shade, small, hold) {
   wear(tones);
-  const d = demo(name, t, stage), pad = name === "arm_raise" ? 1.27 : 1.1;
-  const u = Math.min(h * (small ? .88 : .8) / pad, d.wide ? w / 2.15 : w / (name === "reach" ? 1.05 : .92));
-  const floor = h * .93, cx = d.wide ? w / 2 - .5 * u : w / 2 + (d.chair ? .07 * u : name === "reach" ? -.12 * u : 0);
+  const d = demo(name, t, stage, hold), pad = name === "arm_raise" || d.tall ? 1.27 : 1.1;
+  const u = Math.min(h * (small ? .88 : .8) / pad, d.wide ? w / 2.15 : w / (name === "reach" || d.beside ? 1.05 : name === "side_step" ? 1 : .92));
+  const floor = h * .93, cx = d.wide ? w / 2 - .5 * u : w / 2 + (d.chair ? .07 * u : name === "reach" ? -.12 * u : d.beside ? -.1 * u : 0);
   const tilt = name === "balance" ? .34 : .15;            // seen from slightly above
   const put = p => [cx + p[0] * u, floor - (p[1] - p[2] * tilt) * u];
   const s = Math.sin(d.yaw), c = Math.cos(d.yaw);
@@ -189,6 +217,8 @@ function drawDemo(g, w, h, name, t, stage, tones, shade, small) {
   g.beginPath(); g.ellipse(cx + (d.along || 0) * u * s - (d.chair && !d.wide ? .1 * u : 0), floor, (d.circle ? .3 : d.chair && !d.wide ? .34 : .2) * u, .035 * u, 0, 0, 7); g.fill();
   if (d.line) { g.fillStyle = TOP_; g.fillRect(cx + d.line * s * u + .06 * u, floor - .11 * u, .03 * u, .15 * u); }
   if (d.chair) chair(g, put, u, d.yaw);
+  // The chair's back is where the hand is, so it faces the same way as they do, a little behind
+  if (d.beside) chair(g, p => put([p[0] + BESIDE * c, p[1], p[2] - BESIDE * s]), u, d.yaw);
   const j = turned(d.j, d.yaw);
   j.yaw = d.yaw + (d.j.yaw || 0);
   const walk = p => put([p[0] + (d.along || 0) * s, p[1], p[2]]);
@@ -210,6 +240,17 @@ function drawWho(g, w, h, two, t, shade) {
     chair(g, at(.07), u, -.5);
     stand(-.18, .3, 0, [8, 8]);
   }
+}
+
+// How steady today: a hand on the chair, or the chair just nearby
+function drawSupport(g, w, h, without, t, shade) {
+  const u = h * .86, floor = h * .95, sway = .006 * Math.sin(t * 1.5 + (without ? 2 : 0)), yaw = .3, c = Math.cos(yaw), s = Math.sin(yaw);
+  const at = x => p => [w / 2 + x * u + p[0] * u, floor - (p[1] - p[2] * .15) * u], gap = without ? .46 : BESIDE, x = without ? -.2 : -.13;
+  g.fillStyle = shade; g.beginPath(); g.ellipse(w / 2, floor, .44 * u, .032 * u, 0, 0, 7); g.fill();
+  wear(ON_LIGHT);
+  chair(g, p => at(x)([p[0] + gap * c, p[1], p[2] - gap * s]), u, yaw);
+  const j = body({ side: without ? sway : sway / 3, raise: [8, 8] });
+  paint(g, turned(without ? j : holding(j), yaw), at(x), u);
 }
 
 // ---- tracked joints -> the same body. MediaPipe numbering.

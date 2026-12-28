@@ -1,16 +1,25 @@
 """Turn on the spot: a full circle each way, timed from the shoulders.
 
 Shoulder width shrinks to nothing side on, flips left-for-right facing away, and comes back.
+The nose says which way they're side on: a full circle shows one side, then the other, while
+turning halfway and coming back shows the same side twice.
+
+Quick turners don't wait for "Go!" and don't stop perfectly square, so the turn counts from the
+moment Renou has asked for it, and it's over once they're facing Renou again and have stopped.
+
 The camera software sometimes mistakes a back for a front. Then there's no flip, and the
 turn is reported as not timed rather than guessed."""
 import math
 
 import config as C
 import lines as L
+import pose as P
 from .base import Exercise
 
-# The clock can only see the turn between the two TURN_EDGE angles; scale up to the full circle
-FULL_CIRCLE = 360 / (360 - 2 * math.degrees(math.acos(C.TURN_EDGE)))
+
+def degrees(turned):
+    """How far from facing Renou, 0-180."""
+    return math.degrees(math.acos(min(max(turned, -1.0), 1.0)))
 
 
 class TurnOnTheSpot(Exercise):
@@ -28,9 +37,27 @@ class TurnOnTheSpot(Exercise):
 
     def _new_turn(self):
         self.sub = "tell"              # tell -> wait -> turning -> (lost)
-        self.go_t = self.start = self.lost_at = None
-        self.side_on = self.away = False
+        self.go_t = self.lost_at = self.asked = None
+        self.early = False             # set off before "Go!"
+        self.square = 1.0              # how squarely they stand before they set off
+        self.still = P.Still(C.TURN_STILL_S)
+        self._not_begun()
         self.hud.live = {}
+
+    def _not_begun(self):
+        self.start = None
+        self.side_on = self.away = False
+        self.first = self.after = None # which way the nose pointed, side on: at first, and after their back was seen
+        self.stopped = P.Still(C.TURN_STOP_S)
+
+    def redo(self):
+        self._new_turn()
+        return True
+
+    def turned(self, kp):
+        """As in base.py, but stepping nearer or further while turning makes no difference."""
+        turned, torso = super().turned(kp), P.torso_length(kp)
+        return turned * self.cal.front_torso / torso if turned is not None and torso else None
 
     def in_position(self, kp):
         return self.standing(kp) and self.facing_me(kp)
@@ -49,43 +76,86 @@ class TurnOnTheSpot(Exercise):
             self.hud.hint = "No hurry" if self.cal.alone else "Helper: stay close"
             self.sub = "wait"
         elif self.sub == "wait":
-            if not speaking and self.in_position(frame.kp):
+            self._turning(t, turned, frame.kp)
+            if self.sub == "wait" and self.side_on:
+                self.sub, self.go_t, self.early = "turning", t, True      # on their way: "Go!" would only confuse
+            elif self.sub == "wait" and not speaking and self.in_position(frame.kp):
                 self.say(L.GO)
                 self.sub, self.go_t = "turning", t
+            elif speaking or self.asked is None:
+                self.asked = t
+            elif t - self.asked > C.REPROMPT_S:
+                self.say(self.not_ready)
+                self.asked = t
         elif self.sub == "lost":
             if t - self.lost_at > C.TURN_PAUSE_S and self.facing_me(frame.kp):
                 self._record(None)
         else:
-            self._turning(t, turned)
+            self._turning(t, turned, frame.kp)
+            if self.sub == "turning" and t - (self.start or self.go_t) > C.TURN_MAX_S:
+                self._record(None)
 
     def _angle(self, turned):
         """Roughly how far round they are, 0-360, for the dial only."""
-        part = math.degrees(math.acos(min(max(turned, -1.0), 1.0)))
+        part = degrees(turned)
         # Past the back the shoulders open up again, so the angle has to keep climbing
         so_far = self.hud.live.get("angle", 0.0)
         return round(max(so_far, 360 - part if self.away and so_far > 150 else part), 1)
 
-    def _turning(self, t, turned):
-        if self.start is not None:
+    def _turning(self, t, turned, kp):
+        if self.start is not None and self.sub == "turning":
             self.hud.big = f"{t - self.start:.0f}"
-        if t - self.go_t > C.TURN_MAX_S:
-            self._record(None)
-            return
         if turned is None:
             return
-        if turned >= C.TURN_EDGE:
-            if self.away:
-                self._record(round((t - self.start) * FULL_CIRCLE, 1))
-            elif self.side_on:         # back to full width without ever flipping
+        # Not everyone stands perfectly square. Only before "Go!": after it, a pause is part of the turn
+        if self.sub == "wait" and turned >= C.TURN_END and self.still.update(t, [turned], C.TURN_STILL_TOL):
+            self.square = min(float(self.still.median()[0]), 1.0)
+            self.start = None
+        if self.side_on and turned >= C.TURN_END:
+            stopped = self.stopped.update(t, [turned], C.TURN_STILL_TOL)
+            if turned < C.TURN_EDGE and not stopped:
+                return
+            if not self._all_the_way() and self.early:       # only looked round while Renou was talking
+                self.sub, self.go_t, self.early = "wait", None, False
+                self.hud.live.pop("angle", None)
+                self.hud.big = ""
+                self._not_begun()
+            elif not self._all_the_way():
                 self.sub, self.lost_at = "lost", t
-            else:
-                self.start = None      # hasn't really begun
+            elif turned >= C.TURN_EDGE:
+                self._record(self._full_circle(t, math.degrees(math.acos(C.TURN_EDGE))))
+            else:                      # they've finished, just not quite square
+                self._record(self._full_circle(self.stopped.buf[0][0], 0.0))
+            return
+        self.stopped.reset()
+        if not self.side_on and turned >= C.TURN_EDGE * self.square:
+            self.start = None          # hasn't really begun
             return
         if self.start is None:
             self.start = t
         self.side_on = self.side_on or turned < 0.3
         self.away = self.away or turned < C.TURN_AWAY
-        self.hud.live["angle"] = self._angle(turned)
+        if abs(turned) < -C.TURN_AWAY and P.seen(kp, P.NOSE):
+            nose = (kp[P.NOSE, 0] - P.shoulder(kp)[0]) / P.torso_length(kp)
+            if abs(nose) > C.TURN_NOSE:
+                if self.first is None:
+                    self.first = nose > 0
+                elif self.away or (nose > 0) != self.first:      # so quick that their back was never seen
+                    self.after = nose > 0
+        if self.sub == "turning":
+            self.hud.live["angle"] = self._angle(turned)
+
+    def _all_the_way(self):
+        """Both sides were seen, or at least their back. The same side again means they came back the way they went."""
+        if self.after is None:
+            return self.away
+        return self.after != self.first
+
+    def _full_circle(self, end, short):
+        """Seconds for the whole circle. The clock only sees the part between setting off and `end`; `short` is what
+        was left to turn by then."""
+        missed = degrees(C.TURN_EDGE * self.square) - degrees(self.square) + short
+        return round((end - self.start) * 360 / (360 - missed), 1)
 
     def _record(self, seconds):
         self.times[self.SIDES[len(self.times)]] = seconds

@@ -15,6 +15,7 @@ class FunctionalReach(Exercise):
     intro = L.REACH
     not_ready = L.REACH_SIDE_ON
     go = None
+    arms_out = True
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -30,6 +31,10 @@ class FunctionalReach(Exercise):
         self.peak = P.HeldPeak(C.REACH_HOLD_S)
         self.stepped = False
         self.asked = None
+
+    def redo(self):
+        self._new_try(L.REACH_ARM)
+        return True
 
     def legs(self, kp):
         return P.ankle(kp) is not None

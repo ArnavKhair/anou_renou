@@ -57,6 +57,10 @@ function drawDial(g, w, s, coach) {
       const out = (side === "left") === s.mirror ? 1 : -1, a = v => Math.PI / 2 + out * (.06 + (Math.PI - .12) * clamp(v / 180));
       arc(g, c, c, r, a(0), a(180), wide, line); arc(g, c, c, r, a(0), a(glide(side, L[side] || 0, .07)), wide, ink);
     }
+  } else if (L.shift !== undefined) {                                     // a step to either side, from the top, notch where it counts
+    const m = s.mirror ? -1 : 1, a = v => TOP + m * v * Math.PI * .75, cut = rem * .16 / r;
+    arc(g, c, c, r, a(-1), a(1), wide, line); arc(g, c, c, r, TOP, a(glide("shift", L.shift, .07)), wide, ink);
+    for (const v of [-.5, .5]) arc(g, c, c, r, a(v) - cut, a(v) + cut, wide * 1.1, css("--bg"));
   } else if (s.step === "turn") {
     const v = glide("turn", (L.angle || 0) * Math.PI / 180, .07);
     arc(g, c, c, r, 0, TURN, wide, line); arc(g, c, c, r, TOP, TOP + (L.side === "right" ? v : -v), wide, ink);
