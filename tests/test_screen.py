@@ -53,7 +53,8 @@ def test_every_moment_can_be_shown(space, legs, program, answer):
         assert s["progress"] is None or 0 <= s["progress"] <= 1.001
 
     play(SimPerson(legs_visible=legs), Session(space=space, program=program), check, answer=answer)
-    assert scenes == {"idle", "who", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"}
+    march = {"ask"} if program or answer == MORE else set()            # the easy march with the chair has no second minute
+    assert scenes == {"idle", "who", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"} | march
     assert max(map(len, captions)) < 125, max(captions, key=len)      # three lines at most
 
 
@@ -247,13 +248,13 @@ def test_every_word_on_the_tv_is_a_command_and_a_button():
         for label, key in filter(None, [s["button"], *s["small"]]):
             offered.add((label, key))
 
-    play(SimPerson(), Session(["chair_stand", "balance"], program=None), check)
+    play(SimPerson(), Session(["chair_stand", "balance", "step_test"], program=None), check)
     for label, key in offered:
         if label == "Start":
             continue                       # started with the wake word instead
         assert label.lower() in phrases(), label
         assert key == "foot" or key in printed, label
-        assert key in ("foot", "space") or label in ("Someone's with me", "Without it") or printed[key] in label      # printed as the TV says it
+        assert key in ("foot", "space") or label in ("Someone's with me", "Without it", "That's enough") or printed[key] in label      # printed as the TV says it
     assert {k for _, k in offered} == {"space", "skip", "more", "end", "foot"}
 
 

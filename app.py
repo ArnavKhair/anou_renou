@@ -439,6 +439,9 @@ class Session:
     def _resume(self):
         self.paused = None
         self._uncovered_since = None
+        if self.step.banked:
+            self.step.redo()
+            return
         # From the top: half an exercise can't be timed
         self._enter(self.i, rest_first=isinstance(self.step, Rest))
 
@@ -457,6 +460,8 @@ class Session:
         elif self.in_exercise:
             if key == END:
                 self._end_early()
+            elif self.step.phase == "ask" and not self.paused:
+                return                     # an answer to the question, for the step itself
             elif key == SKIP and self.can_skip:
                 self.paused = None
                 self.hush = True
@@ -498,7 +503,7 @@ class Session:
             self._key(key, frame)
             if not self.paused:
                 self.step.on_key(key, frame.t)
-                self.hush |= isinstance(self.step, Who) and self.step.phase == "answered"
+                self.hush |= self.step.phase == "answered"         # no need to hear the rest of the question
         if self.in_exercise:
             self._watch_shutter(frame)
         else:

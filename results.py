@@ -139,6 +139,8 @@ def _value(name, r, old):
         return f"{r['torsos']:.2f} torsos", _change(r["torsos"], old.get("torsos"), "torsos")
     if "goal" in r:                                # a set number, so there's nothing to beat
         return f"{r['count']} of {r['goal']}", ""
+    if r.get("more_steps") is not None:            # the trend line still shows how the first minute compares
+        return str(r["steps"]), f"and {r['more_steps']} in one more minute"
     if name in ("step_test", "short_march"):
         return str(r["steps"]) + " steps" * (name == "short_march"), _change(r["steps"], old.get("steps"), "steps")
     change = r["change_percent"]

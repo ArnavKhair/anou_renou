@@ -82,7 +82,7 @@ function words(s) {
   put($("where"), at < 0 ? "" : `${at + 1} of ${s.rail.length}`);
 
   // Inside the dial: a number, or a word. While balancing, the middle is needed for the dot
-  const counting = ["go", "done", "rest"].includes(scene), dot = scene === "go" && s.step === "balance", going = scene === "go" && s.since_go < .9 && !["balance", "turn", "reach"].includes(s.step);
+  const counting = ["go", "done", "rest", "ask"].includes(scene), dot = scene === "go" && s.step === "balance", going = scene === "go" && s.since_go < .9 && !["balance", "turn", "reach"].includes(s.step);
   const big = scene === "ready" ? "Ready" : going ? "Go" : counting && !dot ? s.big : "", word = /[a-z]/i.test(big);
   $("count").classList.toggle("none", !big);
   if (put($("big"), big)) {
@@ -103,7 +103,7 @@ function words(s) {
   if (ways !== p.ways) {
     const pressable = [s.button, ...s.small].filter(b => b && !HELPERS.includes(b[1]) && !(scene === "who" && b[1] !== "end"));    // the two answers are on the cards
     const quoted = (scene === "who" && s.button ? [s.button, s.small[0]] : pressable).map(b => `“${b[0]}”`), named = scene === "idle" || scene === "results";
-    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : s.commanding && ["who", "uncover", "learn", "paused", "rest"].includes(scene) ? "Say " + quoted.join(", ").replace(/, ([^,]*)$/, " or $1") : "");
+    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : s.commanding && ["who", "uncover", "learn", "ask", "paused", "rest"].includes(scene) ? "Say " + quoted.join(", ").replace(/, ([^,]*)$/, " or $1") : "");
     $("ways").className = named ? "named" : "";
     $("ways").replaceChildren(...pressable.map(([label, key]) => {
       const li = make("li", key), cap = make("i", "cap " + key);

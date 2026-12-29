@@ -103,6 +103,8 @@ ALSO_SAY = {
     "Pause": ["stop"],
     "Carry on": ["continue", "keep going", "start"],
     "Start now": ["start", "i'm ready"],
+    "Keep going": ["yes", "yes please", "another minute"],
+    "That's enough": ["no", "no thank you", "stop", "i'm done"],
     "Done": ["i'm done", "finish"],
     "Skip": ["skip this", "skip it"],
     "More rest": ["more time"],
@@ -169,6 +171,8 @@ BALANCE_LOST_S = 1.0           # [GUESS] can't see the person: restart the stanc
 
 # ---- 1-minute step test --------------------------------------------------
 STEP_S = 60.0                  # the clinical test is 2 minutes, which was too long for people here, so its norms don't apply
+STEP_MORE_MIN = 30             # [GUESS] at least this many steps in that minute, or it just ends: no offer of another
+STEP_MORE_WAIT_S = 10.0        # [GUESS] no answer to "one more minute?" for this long after asking = no
 KNEE_UP_AT = 0.50              # [README] halfway between standing knee and hip
 KNEE_DOWN_AT = 0.25            # [README] halfway back down
 # Knees out of view: count side-to-side trunk sway instead

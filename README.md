@@ -10,8 +10,8 @@ Where there's time to read (learning, resting, paused), it also spells out what 
 
 | On Renou | Say (once a session has begun) | Does | Key on the Mac |
 |---|---|---|---|
-| Big button, ringed by light | "Just me"; "With my chair"; "Pause" or "Stop"; "Carry on"; "Start now"; "Done" | Start, "just me", hold on to the chair, pause, carry on, end a rest, close the results | space |
-| Skip | "Skip" | Skips this exercise. Not offered during set-up, which every exercise needs | `s` |
+| Big button, ringed by light | "Just me"; "With my chair"; "Pause" or "Stop"; "Carry on"; "Start now"; "Keep going"; "Done" | Start, "just me", hold on to the chair, pause, carry on, end a rest, march for another minute, close the results | space |
+| Skip | "Skip"; "That's enough" | Skips this exercise, or says no to another minute of marching. Not offered during set-up, which every exercise needs | `s` |
 | More (+) | "Someone's with me"; "Without it"; "More rest" | The other answer to each question; 15 more seconds, during a rest | `m` |
 | Finish, set apart from the others | "Finish" | Ends the session and shows results | Esc |
 | (none) | "Foot moved" | For the helper, if there is one, during a balance hold | `b` |
@@ -40,6 +40,9 @@ so the same person can take the gentler one on a bad day.
 
 - Heel raises, steps and easy stands have a set number and no clock. There's nothing to beat, and stopping early is fine: after 20 quiet seconds Renou says "Let's leave it there."
 - Holding on, the side steps go away from the chair: five, then round to the other side of it for five more.
+- **One more minute? (28 Dec 2026)** After the 1-minute march Renou asks if they'd like another. Say "Keep going" or "yes", or press the big button. "That's enough", Skip, or 10 seconds of silence ends it.
+  It isn't offered after fewer than 30 steps, and only once. The first minute is always the result, and it's safe once the question comes up: pausing, skipping or finishing after that can't lose it.
+  The second minute is saved beside it as `more_steps`. Settings: `STEP_MORE_MIN` and `STEP_MORE_WAIT_S` in `config.py`; both are first guesses. The 45-second easy march doesn't ask.
 - What's in each session, and the order, is `SESSIONS` in `config.py`.
 - **Have a physiotherapist look over both sessions before older adults try them.** The choice of exercises follows common home programmes such as Otago, but the mix, order and numbers haven't been reviewed by anyone clinical.
 
@@ -244,7 +247,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 35 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), 13 of the session without a chair (`test_no_chair.py`), and 56 logic tests with the simulated person: full sessions in both spaces, with and
+`python -m pytest tests -q` runs 35 tests of the TV, buttons, voice and commands (`test_screen.py`), 7 of the steadying (`test_steady.py`), two of the look (`test_brand.py`: readable whatever the camera puts behind a window, and only the team's colours) 29 with a helper in the picture (`test_helper.py`), 41 of the two everyday sessions and their exercises (`test_sessions.py`), 13 of the session without a chair (`test_no_chair.py`), 14 of the offer of another minute (`test_one_more_minute.py`), and 56 logic tests with the simulated person: full sessions in both spaces, with and
 without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be
 timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay.
 These prove the logic follows its rules, not that it matches real people. The plan's real tests

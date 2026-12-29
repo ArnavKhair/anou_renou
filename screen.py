@@ -21,7 +21,7 @@ def scene(session, speaking):
         return step.name                       # idle, uncover, rest, results, cover
     if step.phase in ("intro", "listen"):
         return "learn" if speaking or step.phase == "intro" else "place"
-    return {"ready": "ready", "running": "go", "outro": "done"}[step.phase]
+    return {"ready": "ready", "running": "go", "ask": "ask", "answered": "ask", "outro": "done"}[step.phase]
 
 
 def sentence(text, age):
@@ -54,7 +54,7 @@ def caption(session, name, saying):
     step = session.step
     if name == "done":
         return step.hud.caption
-    if name in ("who", "learn", "uncover", "cover", "results") and saying:
+    if name in ("who", "learn", "ask", "uncover", "cover", "results") and saying:
         return saying
     if name == "learn":                        # the instant before the voice starts
         return sentence(step.hud.caption, 0)
@@ -89,6 +89,8 @@ def buttons(session, name):
         return None, small
     if name == "results":
         return ["Done", "space"], small
+    if name == "ask":                          # another minute? Skip is the way to say no
+        return ["Keep going", "space"], [["That's enough", "skip"], ["Finish", "end"]]
     if name == "rest":
         return ["Start now", "space"], [["More rest", "more"], ["Finish", "end"]]
     if name == "go" and session.step.name == "balance" and session.step.sub == "hold" and not session.cal.alone:

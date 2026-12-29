@@ -27,7 +27,7 @@ function foot(g, x, y, s, left, colour, up) {
 // `coach` draws the coach inside the circle; it's what's shown until there's something to measure
 function drawDial(g, w, s, coach) {
   const rem = w / 20, c = w / 2, R = c - rem * .5, ink = css("--ink"), line = css("--line"), panel = css("--panel"), L = s.live, go = s.scene === "go";
-  const time = s.scene === "setup" ? L.still : s.scene === "done" ? 1 : ["go", "rest"].includes(s.scene) ? s.progress : null;
+  const time = s.scene === "setup" ? L.still : s.scene === "done" ? 1 : ["go", "rest", "ask"].includes(s.scene) ? s.progress : null;
   arc(g, c, c, R, 0, TURN, rem * .22, line);
   if (time != null) arc(g, c, c, R, TOP, TOP + TURN * glide("time", clamp(time)), rem * .6, s.scene === "done" ? css("--sign") : ink);
 

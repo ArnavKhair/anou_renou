@@ -14,7 +14,7 @@
 /* The windows' colour says what's happening, from across the room.
    glass: a window over the camera, the same as bg but a tenth see-through. ink and soft: words. line: tracks and
    rules. panel: behind the coach. sign: teal. */
-/* listen: idle, uncover, setup, learn, place, results, cover */
+/* listen: idle, uncover, setup, learn, place, ask, results, cover */
 body[data-scene], :root { --bg: #f6f5f5; --glass: #f6f5f5e6; --ink: #3f3734; --soft: #564c47; --line: #c7bdb6; --panel: #ddd5cf; --sign: #2d727e; }
 /* go */
 :is(body, :root):is([data-scene=ready], [data-scene=go], [data-scene=done]) { --bg: #3f3734; --glass: #3f3734e6; --ink: #ffffff; --soft: #ddd5cf; --line: #837871; --panel: #564c47; --sign: #70d3e4; }

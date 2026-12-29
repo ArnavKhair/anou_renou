@@ -8,7 +8,7 @@ import math
 import config as C
 import lines as L
 import pose as P
-from .base import Exercise, plural
+from .base import Evidence, Exercise, plural
 
 
 class KneeCounter:
@@ -85,10 +85,10 @@ class _March(Exercise):
     def legs(self, kp):
         return self.cal.thigh is not None and P.knees_seen(kp)
 
-    def finish(self, result, line):
+    def judged(self, result):
         if self.evidence.full_body:
             self.trust = "medium"      # knees were counted directly
-        super().finish(result, line)
+        return super().judged(result)
 
     def in_position(self, kp):
         return self.standing(kp) and self.facing_me(kp)
@@ -108,19 +108,91 @@ class _March(Exercise):
 
 
 class StepTest(_March):
+    """One minute. After a good one Renou asks if they'd like another; no answer means no. The first minute is the result
+    either way, so that sessions can be compared, and it's kept from the moment it ends, whatever happens next."""
     name, title = "step_test", "March on the spot"
     intro = L.STEPS
     seconds = C.STEP_S
     line = True                        # knees to a line, if they can be seen
 
+    def __init__(self, cal):
+        super().__init__(cal)
+        self.first = None              # (result, evidence) of the first minute
+        self.since = self.asked = None # when the question began, and when it was last being said
+        self.more = False              # the answer
+        self.lead = L.STEPS_MORE       # what comes before "Ready?"
+
+    @property
+    def banked(self):
+        return self.first is not None
+
+    def on_key(self, key, t):
+        if self.phase == "ask" and key in ("space", "skip") and self.since is not None and t - self.since > 0.7:
+            self.more, self.phase = key == "space", "answered"       # not a press that was meant for the march
+
+    def update(self, frame, speaking):
+        if self.phase == "ask":
+            self.since = frame.t if self.since is None else self.since
+            if speaking or self.asked is None:
+                self.asked = frame.t
+            waited = frame.t - self.asked
+            self.hud.progress = min(waited / C.STEP_MORE_WAIT_S, 1.0)
+            if waited >= C.STEP_MORE_WAIT_S:
+                self._close(L.STEPS_ENOUGH)
+        elif self.phase == "answered":
+            if self.more:
+                self._another()
+            else:
+                self._close(L.STEPS_ENOUGH)
+        else:
+            super().update(frame, speaking)
+
+    def redo(self):
+        """Only what came after the first minute: the question again, or the second minute again."""
+        if not self.banked:
+            return False
+        if self.phase == "ask":
+            self._ask()
+        elif self.phase != "outro":
+            self.more, self.lead, self.phase = True, "", "answered"
+        return True
+
+    def _ask(self):
+        self.say(L.STEPS_ASK)
+        self.phase, self.since, self.asked = "ask", None, None
+        self.hud.caption, self.hud.hint, self.hud.clock = L.STEPS_ASK, "", ""
+        self.hud.progress, self.hud.guide_y, self.hud.legs = 0.0, None, False
+
+    def _another(self):
+        self.say(f"{self.lead} {L.READY}".strip())
+        self._new_counters()
+        self.evidence, self.cheered = Evidence(), set()
+        self.hud.big, self.hud.progress = "", None
+        self.phase = "ready"
+
+    def _close(self, line, more=None):
+        result, self.evidence = self.first         # judged by the minute that counts
+        if more is not None:
+            result = {**result, "more_steps": more, "more_seconds": self.seconds}
+        self.finish(result, line)
+
     def run(self, frame, speaking):
         left = self.seconds - (frame.t - self.t0)
         if left <= 0:
             n = self.count()
+            if self.banked:
+                self._close(L.steps_done(n, False, again=True), more=n)
+                return
             result = {"steps": n}
             if self.line:              # it used to be 2 minutes, so the length is kept with the count
                 result["seconds"] = self.seconds
-            self.finish(result, L.steps_done(n, not self.evidence.full_body))
+            line = L.steps_done(n, not self.evidence.full_body)
+            if self.line and n >= C.STEP_MORE_MIN:
+                self.first, self.result = (result, self.evidence), self.judged(result)
+                self.say(line)
+                self._ask()
+            else:
+                self.finish(result, line)
             return
         self.march(frame)
         if not self.line:

@@ -34,6 +34,7 @@ class Step:
     title = ""
     view = "front"                 # how the person is asked to stand: "front" or "side"
     go_back = False                # set to repeat the step before this one
+    banked = False                 # there's a result already, so pausing goes back over what came after and not all of it
 
     def __init__(self, cal):
         self.cal = cal
@@ -185,10 +186,15 @@ class Exercise(Step):
             self.cheered.add(line)
             self.say(line)
 
-    def finish(self, result, line):
-        self.result = {**result, **self.evidence.judge(self.trust, self.steady_helps)}
+    def judged(self, result):
+        """The result, with how it was measured and how far to trust it."""
+        out = {**result, **self.evidence.judge(self.trust, self.steady_helps)}
         if self.can_hold and self.cal.hold:
-            self.result["held"] = True    # it's easier with a hand on the chair, so it's only compared with the same
+            out["held"] = True     # it's easier with a hand on the chair, so it's only compared with the same
+        return out
+
+    def finish(self, result, line):
+        self.result = self.judged(result)
         self.say(line)
         if self.assisted:
             self.say(L.ASSISTED)

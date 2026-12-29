@@ -249,8 +249,15 @@ STEPS_CHEERS = {30: "Thirty seconds to go. Nice rhythm.",
                 10: "Nearly there. Ten more seconds."}      # seconds left: what to say
 
 
-def steps_done(n, about):
-    return f"And stop. That was {'about ' if about else ''}{n} {'step' if n == 1 else 'steps'}. Great work."
+# Only after a good first minute. No answer means no
+STEPS_ASK = "Would you like to do one more minute?"
+STEPS_MORE = "Lovely. The same again, at your own pace."
+STEPS_ENOUGH = "That's plenty for today. Well done."
+
+
+def steps_done(n, about, again=False):
+    return (f"And stop. That was {'another ' if again else ''}{'about ' if about and not again else ''}{n} "
+            f"{'step' if n == 1 else 'steps'}. Great work.")
 
 
 TUG = {
