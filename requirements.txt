@@ -8,5 +8,6 @@ openwakeword==0.6.0
 onnxruntime
 vosk
 kokoro-onnx==0.7.0
+av>=14                     # test mode: makes the videos
 pytest
 # Optional chair check:  pip install ultralytics

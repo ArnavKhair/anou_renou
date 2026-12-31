@@ -179,6 +179,7 @@ class Speaker:
         self.now_saying, self.began, self.sentence = "", 0.0, ""
         self.recent = deque(maxlen=4)              # [sentence, when it ended]
         self.loudness = remembered_loudness()
+        self.out = Loudspeaker()
         if self.studio:
             if hasattr(voice, "load"):
                 voice.load()                       # now rather than in the middle of an exercise
@@ -227,7 +228,7 @@ class Speaker:
         self.say(L.LOUDNESS)
 
     def _run(self):
-        out = Loudspeaker()
+        out = self.out
         while True:
             try:
                 job = self.jobs.get(timeout=C.SOUND_IDLE_S)
@@ -288,6 +289,7 @@ class Loudspeaker:
 
     def __init__(self):
         self.stream, self.size = None, 0
+        self.tape = None                           # test mode: told what will be heard, and when
 
     def open(self):
         if self.stream:
@@ -334,12 +336,17 @@ class Loudspeaker:
                     time.sleep(0.005)
                 if not wanted():                   # stopping dead would click
                     piece = (piece * np.linspace(1, 0, len(piece))).astype(np.int16)
-                    self.stream.write(piece.reshape(-1, 1))
+                    self._write(piece)
                     return
-                self.stream.write(piece.reshape(-1, 1))
+                self._write(piece)
         except Exception as e:                     # unplugged, for one; the next line opens a new stream
             print(f"The sound stopped ({e}).")
             self.close()
+
+    def _write(self, piece):
+        if self.tape:
+            self.tape(piece, time.monotonic() + self.in_hand())
+        self.stream.write(piece.reshape(-1, 1))
 
     def finish(self):
         """Waits until everything has been heard."""

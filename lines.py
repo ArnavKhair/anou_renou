@@ -72,6 +72,10 @@ UNCOVER = "Could you open the camera cover?"
 _PRIVATE = "I'll watch you move, and listen for a few words. I only keep numbers, never video or sound."
 UNCOVER_NEW = f"{UNCOVER} {_PRIVATE}"         # the first few times
 UNCOVER_AGAIN = f"The camera cover is still closed. Could you open it for me? {_PRIVATE}"
+# In test mode that isn't true
+_TAPED = "I'll watch you move, and listen for a few words. This is a test, so there may be a recording."
+UNCOVER_TAPED = f"{UNCOVER} {_TAPED}"
+UNCOVER_TAPED_AGAIN = f"The camera cover is still closed. Could you open it for me? {_TAPED}"
 ANOTHER_DAY = "That's all right. We can do this another day."
 UNCOVERED = "Thank you, that's better."
 # The first time only: the two words that matter most
@@ -638,6 +642,8 @@ VOICE_NOT_HEARD = "I didn't hear it, but my buttons always work."
 # Written for this prototype, not taken from a checked questionnaire: have a physiotherapist look at them
 HEALTH_WHY = ("Now four short questions, for the person who'll do the exercises. "
               "I don't keep the answers. I only remember if a doctor comes first, and if you'll want your chair.")
+HEALTH_WHY_TAPED = ("Now four short questions, for the person who'll do the exercises. "
+                    "This is a test, so your answers may be in a recording.")
 HEALTH = ["Do you get chest pain, or have a heart problem?",
           "In the last year, have you had a bad fall, or blacked out?",
           "Had an operation lately, or been told not to exercise?",

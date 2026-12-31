@@ -6,7 +6,7 @@ TV is connected.
 
 The TV gets one stream: for each frame, the state from `screen.py` and the camera picture it
 belongs to, so the overlay never lags behind the video. Pictures are held in memory until the
-next one replaces them and are never written anywhere.
+next one replaces them and are never written anywhere, except in test mode (`tape.py`).
 
 The camera picture is private, so the server only answers on 127.0.0.1 and only under a random
 address made up for each run. Other web pages can't guess it."""
@@ -30,10 +30,11 @@ from voice import phrases
 
 PAGES = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
-KEYS = {"space", "skip", "end", "foot", "helped", "more", "quit", "next"}
+KEYS = {"space", "skip", "end", "foot", "helped", "more", "quit", "next", "tape", "folder"}
 CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
           "chromium", "chromium-browser", "google-chrome")
+TAPE_MAX = 64 << 20              # the largest piece of a recording it takes at once
 GONE_S = 6.0                       # page closed this long = stop, so the camera isn't left on
 
 
@@ -63,7 +64,7 @@ class _Server(ThreadingHTTPServer):
 
 
 class WebScreen:
-    def __init__(self, port=0, open_window=True, tv=False):
+    def __init__(self, port=0, open_window=True, tv=False, test=False):
         self.token = secrets.token_urlsafe(16)
         self.new = threading.Condition()
         self.packet, self.words, self.seq = b"", b"", 0
@@ -71,6 +72,8 @@ class WebScreen:
         self.viewers, self.seen_at = 0, None
         self.browsers, self.profiles = [], []
         self.closing = False
+        self.tape = None               # test mode only: the tape.Tape that records this
+        self.test = test
         screen = self
 
         class Handler(_Handler):
@@ -102,7 +105,8 @@ class WebScreen:
         self.browsers.append(subprocess.Popen(
             [path, f"--app={self.url}{page}", f"--user-data-dir={self.profiles[-1]}", *extra,
              "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-background-networking",
-             "--disable-features=Translate", "--autoplay-policy=no-user-gesture-required"],
+             "--disable-features=Translate", "--autoplay-policy=no-user-gesture-required",
+             *["--auto-accept-this-tab-capture"] * self.test],        # its window may record itself, and nothing else,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
 
     def show(self, state, image=None):
@@ -226,6 +230,13 @@ class _Handler(BaseHTTPRequestHandler):
             return
         kind, _, what = path.partition("/")
         what = unquote(what)
+        if kind == "tape" and self.owner.tape and what in ("begin", "more", "end", "failed"):
+            size = int(self.headers.get("Content-Length") or 0)
+            if 0 <= size <= TAPE_MAX and self.owner.tape.take(what, self.rfile.read(size)):
+                self._head("text/plain", 0)
+            else:
+                self.send_error(409)
+            return
         if kind == "key" and what in KEYS:
             box = "keys"
         elif kind == "said" and what in (C.WAKE_PHRASE.lower(), *phrases()):

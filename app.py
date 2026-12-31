@@ -8,6 +8,7 @@
     python app.py --participant P01 --no-chair       for testing: only what can be done standing, with no chair at all
     python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
     python app.py --participant P01 --space large    with a 3 m walk, side on
+    python app.py --participant P01 --test           test mode, for the team: records it all as video, in recordings/. Nothing ends up in results/
     python app.py --participant P01 --record runs/p01-try1.jsonl
     python app.py --replay runs/p01-try1.jsonl       re-run the logic on a recording
 
@@ -38,6 +39,7 @@ from follow import Follow, HandUp, touching
 from pose import Frame
 from programme import Programme
 from screen import commands
+from tape import FOLDER, Tape
 
 SPACE, SKIP, END, WAKE, FOOT, MORE, HELPED = "space", "skip", "end", "wake", "foot", "more", "helped"
 HELP, CHAIR, FREE = "help", "chair", "free"        # "I need help", "With my chair" and "Without it", said halfway through
@@ -159,7 +161,7 @@ class Health(Who):
     number = 0
 
     def __init__(self, cal):
-        self.ask = f"{L.HEALTH_WHY} {L.HEALTH[self.number]}" if not self.number else L.HEALTH[self.number]
+        self.ask = f"{L.HEALTH_WHY_TAPED if cal.taped else L.HEALTH_WHY} {L.HEALTH[self.number]}" if not self.number else L.HEALTH[self.number]
         self.again = f"{L.HEALTH[self.number]} {L.HEALTH_AGAIN}"
         super().__init__(cal)
 
@@ -219,11 +221,12 @@ class _Shutter(Step):
 
 class Uncover(_Shutter):
     name, title = "uncover", "Uncover the camera"
-    ask, again = L.UNCOVER, L.UNCOVER_AGAIN
+    ask = L.UNCOVER
     thanks = L.UNCOVERED
 
     def __init__(self, cal):
-        self.ask = L.UNCOVER_NEW if cal.new else L.UNCOVER
+        self.ask = L.UNCOVER if not cal.new else L.UNCOVER_TAPED if cal.taped else L.UNCOVER_NEW
+        self.again = L.UNCOVER_TAPED_AGAIN if cal.taped else L.UNCOVER_AGAIN
         super().__init__(cal)
 
     def leave_it(self):
@@ -306,13 +309,14 @@ class Session:
 
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
                  past=None, helper=None, on_progress=None, meet=True, program="checkup", planned=None, new=False, wobbly=False,
-                 count=None, last_day=None, unwell=None, programme=None, levels=None):
+                 count=None, last_day=None, unwell=None, programme=None, levels=None, taped=False):
         self.helper = helper           # True or False if that's already known; None = ask
         self.program = program         # "supported", "confident", "checkup" or "no_chair"; None = ask which of the first two
         self.names, self.meet = names, meet
         self.planned = planned         # the day they said they'd do this again
         self._new = new                # one of their first times: it says how to stop, and how to get help
         self.programme = programme     # which session this is, and how much of everything. None = the starting numbers, always
+        self.taped = taped             # test mode, so Renou can't say that it keeps no video or sound
         self._levels = levels or {}    # from a recording: how far up each exercise was then
         self.health, self.frame = (programme.health, programme.frame) if programme else ("", False)
         self.count = programme.session - 1 if programme else count             # how many times they've done this before, if that's known
@@ -379,7 +383,7 @@ class Session:
                                wobbly=self.wobbly, gentle=self.frame, frame=self.frame,
                                levels=dict(self.programme.levels if self.programme else self._levels),
                                changes=dict(self.programme.changes) if self.programme else {}, new=self.new, told=self.unwell or "",
-                               back=self.away)
+                               back=self.away, taped=self.taped)
         self.id = secrets.token_hex(4)             # so that everything saved from one session stays together
         self.results = {}
         self.events = []               # what happened that matters more than any number: see `lines.EVENTS`
@@ -1412,10 +1416,11 @@ class PlainWindow:
 class PageWindow:
     """Renou's proper screens: the pages in `web/`, in windows of their own."""
 
-    def __init__(self, port=0, open_window=True, tv=False):
+    def __init__(self, port=0, open_window=True, tv=False, test=False):
         from screen import state
         from web import WebScreen
-        self.state, self.web = state, WebScreen(port, open_window, tv)
+        self.state, self.web = state, WebScreen(port, open_window, tv, test)
+        self.tape = None
         self.take_said = self.web.take_said
         self.last = (0, "", "")
         print(f"TV and buttons: {self.web.url}room.html\nTV only:        {self.web.url}")
@@ -1424,6 +1429,9 @@ class PageWindow:
     def closed(self):
         return self.web.closed
 
+    def record_with(self, tape):
+        self.tape = self.web.tape = tape
+
     def heard(self, label, key):
         """A command was understood: the TV shows which, so the person knows it worked."""
         self.last = (self.last[0] + 1, key, label)
@@ -1431,7 +1439,8 @@ class PageWindow:
     def show(self, frame, session, voice, sim, listening, wait_s, commanding=False):
         # The camera picture only leaves this function during a session, when the TV says the camera is on
         watching = C.FEED_MODE == "video" and session.in_exercise and session.paused != "covered" and not frame.covered
-        self.web.show(self.state(frame, session, voice, sim, listening, commanding, self.last),
+        self.web.show(self.state(frame, session, voice, sim, listening, commanding, self.last,
+                                 self.tape.status() if self.tape else None),
                       frame.image if watching else None)
         if wait_s > 0:
             time.sleep(wait_s)
@@ -1445,8 +1454,10 @@ class PageWindow:
 
 
 def run_window(args):
+    if args.test:
+        R.FOLDER = FOLDER / "results"  # a sandbox: real people's results are neither used nor changed
     program = "no_chair" if args.no_chair else "checkup" if args.checkup or (args.space or C.SPACE) == "large" else None
-    wake = ears = recorder = None
+    wake = ears = recorder = tape = None
     if args.sim:
         from sim import SimPair, SimPerson, SimVoice, clumsy_helper
         print("Simulated person: your camera is off. To see yourself, run:  python app.py")
@@ -1457,7 +1468,7 @@ def run_window(args):
             from voice import Speaker
             voice = Speaker()
         session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm,
-                          helper=True if args.sim_helper else None, program=program, programme=Programme())
+                          helper=True if args.sim_helper else None, program=program, programme=Programme(), taped=args.test)
         session.idle_text = "Press the button to start."
         session.idle_foot = "Simulation: press space to start"
     else:
@@ -1483,7 +1494,7 @@ def run_window(args):
                           height_cm=args.height_cm, past=programme.past(), program=program, programme=programme,
                           planned=R.next_day(args.participant),
                           wobbly=R.wobbly_last_time(args.participant), last_day=R.last_day(args.participant),
-                          unwell=R.unwell_last_time(args.participant))
+                          unwell=R.unwell_last_time(args.participant), taped=args.test)
         if wake is None:
             session.idle_text = "Press the button to start."
         if args.record:
@@ -1494,7 +1505,15 @@ def run_window(args):
     screen = None
     pending = []
     try:
-        screen = PlainWindow() if args.plain else PageWindow(args.port, not args.no_open, args.tv)
+        screen = PlainWindow() if args.plain else PageWindow(args.port, not args.no_open, args.tv, args.test)
+        if args.test:                  # a simulated person has no camera or mic to record
+            tape = Tape(mic=not (args.sim or args.no_mic), body=None if args.sim else
+                        lambda path: Recorder(path, args.space, args.height_cm, program=program, levels=programme.levels))
+            tape.rescue()
+            screen.record_with(tape)
+            if hasattr(voice, "out"):
+                voice.out.tape = tape.voice
+            tape.start()
         begun = time.monotonic()
         while not screen.closed:
             idle = session.step.name == "idle"
@@ -1539,8 +1558,10 @@ def run_window(args):
                     break              # one at a time: the next moment may offer different things
             keys, pending = pending, []
             speaking = voice.speaking
-            if recorder:
-                recorder.write(frame, speaking, keys)
+            if tape:
+                tape.look(frame, time.monotonic() if args.sim else source.start + frame.t, at_clock=idle)
+            for r in filter(None, (recorder, tape and tape.body)):
+                r.write(frame, speaking, keys)
             step = session.step
             speak(voice, session, session.update(frame, speaking, keys))
             if not args.sim and session.step is not step:      # nothing is being measured yet
@@ -1556,6 +1577,11 @@ def run_window(args):
                                   commanding=args.sim or ears is not None)
             if "quit" in pending:
                 break
+            if tape and "tape" in pending:
+                tape.toggle()
+            if tape and "folder" in pending:
+                tape.show()
+            pending = [key for key in pending if key not in ("tape", "folder")]
     except KeyboardInterrupt:
         pass
     finally:
@@ -1568,6 +1594,8 @@ def run_window(args):
         source.close()
         if screen:
             screen.close()
+        if tape:                       # last, so the camera and the windows are gone while it saves
+            tape.close()
 
 
 def main():
@@ -1585,6 +1613,9 @@ def main():
     ap.add_argument("--no-mic", "--no-wake", action="store_true", help="keep the mic off; buttons only")
     ap.add_argument("--tv", action="store_true",
                     help="a TV is plugged in: show Renou full screen on it and the buttons on this Mac")
+    ap.add_argument("--test", action="store_true",
+                    help="test mode, for the team: record Renou's window, the camera and the microphone in recordings/, "
+                         "and keep the results there too, apart from the real ones")
     ap.add_argument("--record", metavar="FILE", help="save keypoints (no images) for --replay")
     ap.add_argument("--replay", metavar="FILE", help="re-run the logic on a recording and print the results")
     ap.add_argument("--sim", action="store_true", help="simulated person, no camera or mic")
@@ -1598,6 +1629,8 @@ def main():
     args = ap.parse_args()
     if args.sim_helper and not args.sim:
         ap.error("--sim-helper needs --sim")
+    if args.test and args.plain:
+        ap.error("--test records the browser page, so leave out --plain")
     if args.sim_voice and (not args.sim or args.speed != 1):
         ap.error("--sim-voice needs --sim at normal speed")
     if args.no_chair and (args.checkup or args.space == "large"):

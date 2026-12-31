@@ -372,5 +372,6 @@ listen("stream", (s, bitmap) => {
   picture = bitmap || null;
   $("gone").hidden = !!s;
   S = s; if (s) words(s);
+  if (s && window === window.top) tape(s.tape, 1920, 1080);            // test mode, with a real TV: the TV's window records itself
 });
 addEventListener("resize", () => { refit(root.dataset.scene); centre($("big")); });

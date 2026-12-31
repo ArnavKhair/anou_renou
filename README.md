@@ -3,6 +3,7 @@
 Code for Level 1 in `renou-prototyping-approaches-2026-12-05.md`. One full Renou session on a Mac:
 wake word or button → uncover the camera → "are you on your own today?" → "would you like to hold on to your chair?" → with a helper, lift a hand → sit and stand once → the exercises → results →
 cover the camera. Nothing is saved except numbers, that something happened, such as a dizzy spell, and from the setting up whether a doctor or a chair comes first.
+The one exception is **test mode**, below: only for the team, and it records video and sound.
 
 **The TV and Renou are two separate things (27 Dec 2026).** Nothing on the TV can be clicked. Everything is
 done by voice or with the buttons on Renou, and the TV always shows the marks of the buttons that work right now.
@@ -166,6 +167,32 @@ No camera or mic needed: `python app.py --sim`. Add `--sim-helper` for a helper 
 
 If `.venv` is missing or broken, follow the full setup below.
 
+## Test mode: recording it (31 Dec 2026)
+
+For the team, not for general use. It's a sandbox: Renou works as always, but it's all recorded, and the results stay apart from the real ones.
+
+**Double-click `Start Renou (test mode).command`**, or add `--test`: `python app.py --participant P01 --test`. It starts recording as soon as the window is open.
+The panel to the left of the TV shows the time, stops the recording and starts another. "Show in Finder" opens the last one. Quitting saves too: leave Terminal open until it says "Saved".
+
+Each recording is in `recordings/MM-DD-YYYY/`, in a folder named after the time it began: one from 8:34 PM on 5 January 2027 is in
+`recordings/01-05-2027/20.34/`. A second one in the same minute is `20.34 (2)`. The participant isn't in the name.
+
+| File | What's in it |
+|---|---|
+| `renou.mp4` | **The one to share.** Renou's window, with its voice, its sounds and the microphone. With `--tv` it's the TV's picture instead |
+| `camera.mp4` | The whole camera picture from start to finish, also when the TV wasn't showing it, with the same sound |
+| `microphone.m4a` | Only the microphone, for trying the wake word and the commands on |
+| `body.jsonl` | The joints, for `--replay`. Only if the recording began at the clock |
+
+- **Only Renou's window is recorded**, never the rest of the screen, so no notifications or other apps. "System audio" is Renou's own voice and sounds, not music or a call.
+- It all stays on this Mac, and git ignores the folder. Up to about 50 MB a minute, and a 15-minute session takes about 20 seconds to save.
+- Renou doesn't say "never video or sound" in test mode, because that wouldn't be true. Nothing on the TV shows that it's recording, so **tell whoever is in the picture, and ask before sharing**.
+- Results go to `recordings/results/`, so test runs don't change anyone's session number or levels. That also means `P01` starts from session 1 here.
+- If Terminal is closed or something crashes halfway, the next start in test mode finishes that recording.
+- It needs Chrome or Edge, and `pip install -r requirements.txt` once more for `av`, which makes the videos.
+- The microphone also hears Renou through the loudspeaker, so its voice can sound a little hollow in `renou.mp4`.
+- With `--sim` there's no camera or microphone, so only the window is recorded. `--no-mic` leaves the microphone out.
+
 ## First-time setup and all the ways to run it
 
 ```bash
@@ -233,6 +260,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | `pose.py` | Keypoint helpers (torso length, facing, arm angle, what's in view) |
 | `calibrate.py` | Lifting a hand, if there's a helper. Sitting and standing once, plus facing Renou in a large space |
 | `onboarding.py` | Finding a place for Renou, only when asked for |
+| `tape.py` | Test mode: records the window, the camera and the sound, and puts them together. The window records itself, in `web/tape.js` |
 | `send.py` | Today's results as a square code for a phone |
 | `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `reps.py` has easy stands, heel raises, side steps and steps back; `step_test.py` also has the easy march, and the dual-task march, off by default |
 | `voice.py` | Renou's voice: Kokoro, or the Mac's own voice if it isn't downloaded; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
@@ -291,7 +319,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 354 tests:
+`python -m pytest tests -q` runs 368 tests:
 
 - `test_screen.py` (35): the TV, buttons, voice and commands
 - `test_steady.py` (7): the steadying
@@ -302,6 +330,7 @@ in the plan without saving video. Delete `runs/` after the build.
 - `test_one_more_minute.py` (14): the offer of another minute
 - `test_unfinished.py` (129): what happens when something isn't finished or someone isn't well, changing about the chair, setting up, results and sending
 - `test_programme.py` (28): sessions that only move on when clicked, what gets harder or easier, and the health questions while setting up
+- `test_tape.py` (14): test mode: everything on one clock, recordings that were cut off, and that none of it happens without `--test`
 - `test_logic.py` (56): logic, with the simulated person: full sessions in both spaces, with and without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay
 
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
@@ -328,7 +357,8 @@ These prove the logic follows its rules, not that it matches real people. The pl
   Renou's own speech. Real older voices, across a room, with the TV talking, will do worse. Test with `voice.py --test-commands`.
 - A command only counts on its own ("skip", not "let's skip this one"), and it's hard to hear one while Renou is talking. The buttons always work.
 - "Foot moved" is acted on up to about a second after it's said, so a foot that moves right at the end of a 10 s hold can be missed.
-- The mic is now open during a session, not just while waiting for "hey jarvis". Sound is handled on this Mac and never kept, but tell people. Renou's "Listening" light shows when.
+- Test mode was checked with the simulated person, made-up camera pictures and Chrome 159. **The real camera and microphone haven't been recorded yet**: make a short one first, and listen to it.
+- The mic is now open during a session, not just while waiting for "hey jarvis". Sound is handled on this Mac and never kept, except in test mode, but tell people. Renou's "Listening" light shows when.
 - The new screen has been checked with the simulated person and with a fake camera feeding the real pose software (30 fps, nobody in
   the picture). It hasn't been tried with a real person, or from 2 m away with older adults.
 - The steadying was tuned on a made-up body with known joints and one clip of real people walking, not on older adults doing these exercises. The `STEADY_` values in `config.py` are first guesses.

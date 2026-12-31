@@ -214,9 +214,10 @@ def joints(kp):
     return None if kp is None else [[round(float(v), 4) for v in p] for p in kp]
 
 
-def state(frame, session, voice, sim=False, listening=False, commanding=False, last=(0, "", "")):
+def state(frame, session, voice, sim=False, listening=False, commanding=False, last=(0, "", ""), tape=None):
     """`listening`: the wake word works. `commanding`: spoken commands work.
-    `last`: (how many so far, key, words) for the last button or command, so the screens can react."""
+    `last`: (how many so far, key, words) for the last button or command, so the screens can react.
+    `tape`: the test mode's recording, from `Tape.status()`."""
     speaking = voice.speaking
     saying = getattr(voice, "sentence", None) or sentence(*voice.line)
     name, step, hud = scene(session, speaking), session.step, session.step.hud
@@ -240,6 +241,8 @@ def state(frame, session, voice, sim=False, listening=False, commanding=False, l
         "kp": joints(frame.kp) if showing else None, "other": joints(frame.other) if showing else None,
         "touch": [round(float(v), 4) for v in frame.touch] if showing and frame.touch else None,
     }
+    if tape is not None:
+        out["tape"] = tape
     if name == "who":
         out["cards"], out["picked"] = CARDS[step.name], {None: None, True: 0, False: 1}[step.first]
         out["about_cards"] = [f"{len(C.SESSIONS[p])} exercises|about {session.minutes(p)} minutes"

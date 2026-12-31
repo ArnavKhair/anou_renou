@@ -13,6 +13,10 @@ for (const [key, cap] of Object.entries(caps)) {
 // Which session it is. The next one begins only when it's clicked here: there's no key for it, and opening the app doesn't count
 const plan = $("plan"), next = plan.querySelector("button");
 next.onclick = () => { next.blur(); send("key", "next"); };
+// Only in test mode: `tape.js` and tape.py do the work
+const [take, folder] = $("test").querySelectorAll("button");
+take.onclick = () => { take.blur(); send("key", "tape"); };
+folder.onclick = () => { folder.blur(); send("key", "folder"); };
 let was = {};
 listen("words", s => {
   $("gone").hidden = !!s;
@@ -30,6 +34,18 @@ listen("words", s => {
     if (notes.join() !== was.notes) plan.querySelector("ul").replaceChildren(...notes.map(n => make("li", "", n)));
     next.disabled = !ready;
     plan.querySelector("p").textContent = busy ? "You can go on once this one is over." : ready && s.scene !== "idle" ? `Session ${session + 1} starts as soon as you click.` : did ? `Renou's big button does session ${session} again.` : `Do session ${session} first, with Renou's big button.`;
+  }
+
+  $("test").hidden = !s.tape;
+  if (s.tape) {
+    const { on, wanted, stopping, note, saved } = s.tape;
+    if (!alone) tape(s.tape, 1920, 1230);          // as wide and high as the room is
+    take.textContent = stopping ? "Stopping…" : on ? "Stop recording" : wanted ? "Starting…" : "Record";
+    take.disabled = stopping || wanted && !on;
+    $("test").classList.toggle("on", on);
+    $("test").querySelector("h2").textContent = on ? `Recording ${Math.floor(s.tape.s / 60)}:${String(s.tape.s % 60).padStart(2, "0")}` : "Test mode";
+    $("test").querySelector("p").textContent = note;
+    folder.hidden = !saved;
   }
 
   const idle = s.scene === "idle", hearing = idle ? !!s.wake : s.commanding && Object.keys(now).length > 0;

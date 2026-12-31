@@ -21,6 +21,7 @@ class Calibration:
     new: bool = False                  # one of their first times, so a few things are explained
     back: bool = False                 # it's been weeks
     told: str = ""                     # last time something happened that a doctor should hear about first
+    taped: bool = False                # test mode, where there may be a recording
     unwell: bool = False               # ...and today
     gentle: bool = False               # what they said while setting up makes the chair a good idea today
     ask_doctor: bool = False           # ...and they should ask a doctor first
