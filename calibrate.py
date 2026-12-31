@@ -1,7 +1,7 @@
 """Teaches Renou this person's sizes: "Please sit", "Please stand", and in a large space "Face me".
 
 Only shoulders and hips are needed. Leg sizes are stored when the legs happen to be in view."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import config as C
 import lines as L
@@ -16,6 +16,26 @@ class Calibration:
     alone: bool = False                # nobody there to help
     hold: bool = False                 # they'd like to hold on to their chair today
     chair: bool = True                 # there is one; False = testing without, all of it standing
+    practice: bool = True              # an everyday session, where anything can be tried again. A check-up measures the first go
+    wobbly: bool = False               # last time was, so the chair is recommended
+    new: bool = False                  # one of their first times, so a few things are explained
+    back: bool = False                 # it's been weeks
+    told: str = ""                     # last time something happened that a doctor should hear about first
+    unwell: bool = False               # ...and today
+    gentle: bool = False               # what they said while setting up makes the chair a good idea today
+    ask_doctor: bool = False           # ...and they should ask a doctor first
+    frame: bool = False                # ...and they walk with a frame or a stick
+    levels: dict = field(default_factory=dict)             # how far up each exercise has gone, see programme.py
+    changes: dict = field(default_factory=dict)            # {exercise: [last time, today]}, where it's different
+    fitting: bool = False              # finding a place for Renou, not a session
+    sat: bool | None = None            # Renou saw them sit down; None = it couldn't tell
+    fit_y: float | None = None         # shoulder height while finding a place for Renou
+    tilted: bool = False               # ...and whether it was tilted for this pose, so the one before needs another look
+    checks: int = 0                    # how often that happened
+    hard: int = 0                      # how often they were asked to stand up, and didn't
+    stay_seated: bool = False          # so they're doing what can be done sitting down
+    sit_size: tuple | None = None      # torso length and shoulder width while sitting
+    sit_again: bool = False            # they turned out not to be sitting, so it's asked again
     # at the chair
     sit_y: float | None = None         # hip height seated
     stand_y: float | None = None       # hip height standing
@@ -30,6 +50,11 @@ class Calibration:
     # extra
     thigh: float | None = None         # right hip to right knee, facing the camera
 
+    def goal(self, name, held):
+        """How many, or for how long, today."""
+        steps = C.GOALS[name]
+        return steps[min(self.levels.get(name + ":held" * held, 0), len(steps) - 1)]
+
     def rise(self, kp):
         """0 = seated, 1 = standing. Uses the hips, or the shoulders while the hips are hidden."""
         h = P.hip(kp)
@@ -39,6 +64,11 @@ class Calibration:
         if s is not None:
             return (self.sit_shoulder_y - s[1]) / (self.sit_shoulder_y - self.stand_shoulder_y)
         return None
+
+    def store_seated(self):
+        """Nobody will stand today, so how they sit is all there is to go by."""
+        self.front_torso, self.shoulder_width = self.sit_size
+        self.torso = self.front_torso
 
     def store_front(self, kp):
         self.front_torso = P.torso_length(kp)
@@ -98,7 +128,7 @@ class _Calibrate(Step):
         elif self.still.update(frame.t, P.hip(frame.kp), C.CAL_STILL_TOL * P.torso_length(frame.kp)):
             self.store(frame.kp, self.still.median())
             self.say(self.thanks)
-            self.hud.hint = self.thanks
+            self.hud.hint = L.split(self.thanks)[0]
             self.hud.live = {"checks": [[name, True] for name, _ in self.hud.live["checks"]], "still": 1.0}
             self.phase = "outro"
             return
@@ -176,19 +206,57 @@ class Meet(Step):
 
 
 class SitCalibration(_Calibrate):
-    """Sitting can't be recognised from the shoulders and hips alone, so this trusts the person
-    and StandCalibration checks it: no rise means they weren't sitting, and it starts again."""
+    """Someone who has sat down is lower than they were a moment ago. If Renou saw that, it says so. If it can see that they
+    haven't, it waits for them. If it can't tell (they were sitting all along, or their legs are out of the picture), it
+    says neither, and StandCalibration finds out: no rise means they weren't sitting, and it goes back a step."""
     name, title = "sit", "Getting set up"
     thanks = L.SAT
 
     def __init__(self, cal, view="front"):
-        self.prompt = L.SIT[view]
+        self.prompt = L.SIT_AGAIN if cal.sit_again else L.SIT[view]
         super().__init__(cal)
         self.view = view
+        self.top = None                # the tallest they've looked since they were asked
+
+    def update(self, frame, speaking):
+        if P.upper_seen(frame.kp) and not frame.trouble:
+            self.top = max(self._tall(frame.kp), -9.0 if self.top is None else self.top)
+        super().update(frame, speaking)
+
+    @staticmethod
+    def _tall(kp):
+        """Shoulders above the middle of the picture, in torso-lengths. Walking up to Renou or away from it hardly changes that."""
+        return float((0.5 - P.shoulder(kp)[1]) / P.torso_length(kp))
+
+    def _sitting(self, kp):
+        """True, False, or None if there's no telling."""
+        torso = P.torso_length(kp)
+        if self.top is not None and self.top - self._tall(kp) > C.SIT_DROP:
+            return True
+        if P.knees_seen(kp) and P.knee(kp)[1] < 1.0 and (P.knee(kp)[1] - P.hip(kp)[1]) / torso > C.SIT_THIGH:
+            return False
+        return None
+
+    def checks(self, kp, problem):
+        out = super().checks(kp, problem)
+        sitting = self._sitting(kp) if P.upper_seen(kp) else None
+        return out if sitting is None else [*out, ["Sitting down", sitting]]
+
+    def problem(self, kp):
+        issue = super().problem(kp)
+        if issue is None and self._sitting(kp) is False:
+            issue = L.SIT_WHEN_READY
+        return issue
+
+    def overdue(self, problem):
+        super().overdue(L.STILL_STANDING if problem == L.SIT_WHEN_READY else problem)
 
     def store(self, kp, hip):
+        self.cal.sat = self._sitting(kp)
+        self.thanks = L.SAT if self.cal.sat else L.SAT_MAYBE
         self.cal.chair_x, self.cal.sit_y = float(hip[0]), float(hip[1])
         self.cal.sit_shoulder_y = float(P.shoulder(kp)[1])
+        self.cal.sit_size = P.torso_length(kp), P.facing(kp)
 
 
 class StandCalibration(_Calibrate):
@@ -197,6 +265,7 @@ class StandCalibration(_Calibrate):
     thanks = L.STOOD
 
     def __init__(self, cal, view="front"):
+        self.prompt = L.STAND_NEW if cal.new else L.STAND
         super().__init__(cal)
         self.view = view
 
@@ -216,9 +285,13 @@ class StandCalibration(_Calibrate):
         return issue
 
     def overdue(self, problem):
-        if self.restart:               # perhaps they were already standing the first time
-            self.say(L.ONCE_MORE)
-            self.go_back = True
+        if self.restart:
+            self.cal.hard += 1.5 if self.cal.sat else 2
+        if self.restart and self.cal.hard >= C.HARD_TO_STAND and self.view == "front":
+            self.go_back, self.phase = True, "outro"         # the session asks if standing is hard today
+        elif self.restart and not self.cal.sat:    # perhaps they were already standing the first time
+            self.say(L.NO_RISE)
+            self.go_back = self.cal.sit_again = True
             self.phase = "outro"
         else:
             super().overdue(problem)

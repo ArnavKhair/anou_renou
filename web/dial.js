@@ -1,4 +1,4 @@
-// The dial: one instrument for everything Renou counts, times or measures. The outer ring is always time.
+// The dial: one instrument for everything Renou counts, times or measures. The outer ring is always how far through they are.
 "use strict";
 const TOP = -Math.PI / 2, TURN = Math.PI * 2;
 const css = name => getComputedStyle(root).getPropertyValue(name).trim();
@@ -26,10 +26,10 @@ function foot(g, x, y, s, left, colour, up) {
 
 // `coach` draws the coach inside the circle; it's what's shown until there's something to measure
 function drawDial(g, w, s, coach) {
-  const rem = w / 20, c = w / 2, R = c - rem * .5, ink = css("--ink"), line = css("--line"), panel = css("--panel"), L = s.live, go = s.scene === "go";
-  const time = s.scene === "setup" ? L.still : s.scene === "done" ? 1 : ["go", "rest", "ask"].includes(s.scene) ? s.progress : null;
+  const rem = w / 20, c = w / 2, R = c - rem * .5, ink = css("--ink"), line = css("--track"), panel = css("--panel"), L = s.live, go = s.scene === "go";
+  const time = s.scene === "setup" ? L.still : s.scene === "done" && s.complete ? 1 : ["go", "done", "rest", "ask"].includes(s.scene) ? s.progress : null;
   arc(g, c, c, R, 0, TURN, rem * .22, line);
-  if (time != null) arc(g, c, c, R, TOP, TOP + TURN * glide("time", clamp(time)), rem * .6, s.scene === "done" ? css("--sign") : ink);
+  if (time != null) arc(g, c, c, R, TOP, TOP + TURN * glide("time", clamp(time)), rem * .6, s.scene === "done" && s.complete ? css("--sign") : ink);
 
   if (coach) {
     g.save(); g.beginPath(); g.arc(c, c, R - rem * 1.1, 0, TURN); g.clip();
@@ -40,7 +40,7 @@ function drawDial(g, w, s, coach) {
     for (const x of [-1, 1]) { g.fillStyle = ink; g.fillRect(c + x * rem * 1.35 - rem * .55, c - rem * 2.6, rem * 1.1, rem * 5.2); }
     return;
   }
-  if (s.scene === "done" && !s.big) {                                      // nothing to count, so just: that's done
+  if (s.scene === "done" && !s.big && s.complete) {                                      // nothing to count, so just: that's done
     const z = rem * 3.2, p = [[-1, .05], [-.3, .75], [1, -.65]].map(([x, y]) => [c + x * z, c + y * z]);
     g.strokeStyle = ink; g.lineWidth = rem * .55; g.lineJoin = "miter"; g.lineCap = "butt"; g.beginPath(); g.moveTo(...p[0]); g.lineTo(...p[1]); g.lineTo(...p[2]); g.stroke();
     return;
@@ -65,10 +65,9 @@ function drawDial(g, w, s, coach) {
     const v = glide("turn", (L.angle || 0) * Math.PI / 180, .07);
     arc(g, c, c, r, 0, TURN, wide, line); arc(g, c, c, r, TOP, TOP + (L.side === "right" ? v : -v), wide, ink);
   } else if (s.step === "balance" && L.stage !== undefined) {
-    if (L.sub === "hold" && L.sway) {                                     // keep the dot inside the circle
-      const q = Math.hypot(...L.sway), f = Math.min(q, 1.05) / (q || 1), m = s.mirror ? -1 : 1, room = r - rem * 1.6;
-      arc(g, c, c, r, Math.PI * .75, Math.PI * 2.25, rem * .22, line);
-      g.fillStyle = ink; g.beginPath(); g.arc(c + glide("x", m * L.sway[0] * f) * room, c + glide("y", L.sway[1] * f) * room, rem * 1.1, 0, TURN); g.fill();
+    if (L.sub === "hold" && L.sway) {                                     // a quiet ring round the seconds, that leans as they do
+      const q = Math.hypot(...L.sway), f = Math.min(q, 1) / (q || 1), m = s.mirror ? -1 : 1, room = rem * 1.5;
+      g.strokeStyle = line; g.lineWidth = rem * .5; g.beginPath(); g.arc(c + glide("x", m * L.sway[0] * f) * room, c + glide("y", L.sway[1] * f) * room, r - rem * 1.3, 0, TURN); g.stroke();
     } else {                                                              // the stance, seen from above
       const z = rem * 7, d = [[-.21, 0, .21, 0], [-.21, .2, .21, -.2], [0, .5, 0, -.5], [-.24, 0, .24, 0]][L.stage], k = L.stage === 2 ? .8 : 1;
       foot(g, c + d[0] * z, c + d[1] * z * k, z * k, false, ink, L.stage === 3); foot(g, c + d[2] * z, c + d[3] * z * k, z * k, true, ink);

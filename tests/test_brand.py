@@ -29,7 +29,7 @@ def over(glass, behind):
 def test_every_scene_is_readable():
     css = (WEB / "brand.css").read_text()
     themes = [dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6,8})", rule)) for rule in re.findall(r"^\S.*\{ (--bg:.*)\}$", css, re.M)]
-    assert len(themes) == 4
+    assert len(themes) == 2
     for c in themes:
         assert contrast(rgb(c["ink"]), rgb(c["bg"])) >= 7 and contrast(rgb(c["sign"]), rgb(c["bg"])) >= 3, c["bg"]
         for behind in (0, 1):                      # the worst the camera can put there: all black, all white

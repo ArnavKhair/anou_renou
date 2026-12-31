@@ -37,7 +37,7 @@ class SimVoice:
 
     def say(self, text):
         self.said.append((self.now, text))
-        self.until = max(self.until, self.now) + 0.3 + len(text) / 15
+        self.until = max(self.until, self.now) + 0.3 + len(text) / C.SIM_VOICE_RATE
 
     def hush(self):
         self.until = self.now
@@ -48,7 +48,8 @@ class SimPerson:
                  count_slowdown=0.8, balance_break=None, cover_at=None, noise=0.0012, seed=1,
                  legs_visible=True, arms=(165, 150), turn_seconds=(4.0, 5.0), back_mistaken=False,
                  turn_early=None, turn_short=0.0, turn_half=False, look_round=False, rep_period=2.5, heel=0.12, side=0.5, back=0.09, gives_up_after=None,
-                 reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False):
+                 reach=0.55, step_on_first_reach=False, stands_when_asked_to_sit=False, steadies=False, scare=None, cant_stand=False,
+                 sideways=0.0, picture=(0.0, 1.0)):
         self.legs_visible = legs_visible        # False = the picture stops below the hips
         self.arms = arms                        # highest left, right arm angle
         self.turn_seconds = turn_seconds        # full circle to the right, left
@@ -67,9 +68,17 @@ class SimPerson:
         self.reach = reach                      # torso-lengths
         self.step_on_first_reach = step_on_first_reach
         self.misheard = stands_when_asked_to_sit
+        self.steadies = steadies                # the second go at a balance stance is held
+        self.scare = scare                      # (step, seconds after it starts running, "stumble", "fall", "gone", or "sits" down for a rest)
+        self.cant_stand = cant_stand            # not today
+        self.scared = None                      # when that happened
+        self.sideways = sideways                # leans this many degrees with each side step
+        self.picture = picture                  # while finding a place: (off to one side, size), until they've been told
+        self.placed = False
         self.arm = (0.0, 0.0)
         self.yaw = 0.0
-        self.trunk = 0.0                        # sideways lean
+        self.trunk = 0.0                        # the whole body off to one side
+        self.tip = 0.0                          # only the shoulders: leaning
         self.stand_period = stand_period        # seconds per chair stand
         self.tug_seconds = tug_seconds          # "Go" to seated
         self.step_rate = step_rate              # right steps per second
@@ -89,7 +98,9 @@ class SimPerson:
     def read(self, session):
         self.t = round(self.t + 1 / FPS, 5)
         covered = self._covered(session)
-        kp = None if covered else self._body(session).round(5)
+        kp = None if covered else self._startle(session, self._body(session)).round(5)
+        if kp is not None and self.scared and self.scare[2] == "gone":
+            kp = None
         light = (4.0, 2.0) if covered else (120.0, 50.0)
         return Frame(t=self.t, kp=kp, brightness=light[0], contrast=light[1])
 
@@ -106,10 +117,32 @@ class SimPerson:
             return session.step_age(self.t) < 1.5           # takes a moment to reach the camera
         if step.name == "cover":
             return session.step_age(self.t) > 2.0
-        return step.name in ("idle", "who", "support")
+        return step.name in ("idle", "doctor", "where")
+
+    def _startle(self, session, kp):
+        """A stumble drops the shoulders by a third of a torso for a moment; after a fall they stay down."""
+        step = session.step
+        if step.name.startswith("fit_"):
+            off, size = (0.0, 1.0) if self.placed else self.picture
+            kp[:, :2] = [0.89, 0.5] + (kp[:, :2] - [0.89, 0.5]) * size + [off, 0.0]
+            self.placed = self.placed or bool(getattr(step, "told", None))
+        if self.scare and not self.scared and step.name == self.scare[0] and step.phase == "running":
+            self.running_since = getattr(self, "running_since", None) or self.t
+            if self.t - self.running_since >= self.scare[1]:
+                self.scared = self.t
+        if self.scared:
+            since = self.t - self.scared
+            if self.scare[2] == "stumble":
+                kp[:, 1] += 0.40 * TORSO * max(1 - abs(since - 0.3) / 0.3, 0)
+            elif self.scare[2] == "fall":
+                kp[:, 1] += 1.6 * TORSO * min(since / 0.5, 1)
+            elif self.scare[2] == "sits":
+                kp[:, 1] += 0.8 * TORSO * min(since / (self.scare[3] if len(self.scare) > 3 else 3.0), 1)
+        return kp
 
     # ---- what the body does
     def _towards(self, target, speed=1.2):
+        target = 0.0 if self.cant_stand else target
         step = speed / FPS
         self.rise += float(np.clip(target - self.rise, -step, step))
 
@@ -119,10 +152,10 @@ class SimPerson:
         # Resting, they get into place for whatever is next
         name = session.plan[session.i].name if step.name == "rest" else step.name
         self.lift, self.arm, self.yaw, self.trunk = [0.0, 0.0], (0.0, 0.0), 0.0, 0.0
-        self.up = self.across = self.smaller = dx = 0.0
+        self.up = self.across = self.smaller = self.tip = dx = 0.0
         if name != "side_step":
             self.beside = 0.0
-        sitting = session.cal.chair and name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand", "easy_stand")
+        sitting = session.cal.chair and name in ("sit", "chair_stand", "tug", "arm_raise", "five_stand", "easy_stand", "fit_sit")
         if step.name == "sit" and self.misheard:
             sitting = False
         if step.name == "stand" and step.phase == "outro" and step.go_back:
@@ -133,6 +166,8 @@ class SimPerson:
             self.rise, dx = self._tug(self.t - step.t0)
         else:
             self._towards(0.0 if sitting else 1.0)
+        if name == "fit_arms" and running:
+            self.arm = (165.0, 165.0)
         if name == "meet" and running:
             self.arm = (160.0, 0.0)
         if name == "reach":
@@ -186,7 +221,7 @@ class SimPerson:
             self.rep_part, self.rep_t0 = (step, swap), self.t
         tau = self.t - self.rep_t0 - 0.5
         n = int(max(tau, 0) // self.rep_period)
-        so_far = n + 5 * (swap == "done")
+        so_far = n + step.goal // 2 * (swap == "done")
         if tau < 0 or swap == "move" or self.gives_up_after is not None and so_far >= self.gives_up_after:
             return
         share = math.sin(math.pi * tau / self.rep_period) ** 2
@@ -198,6 +233,8 @@ class SimPerson:
             # Their right is the smaller x. Holding on, always away from the chair; otherwise one side, then the other
             right = swap != "done" if step.cal.hold else n % 2 == 0
             self.across = self.side * TORSO * share * (-1 if right else 1)
+            if step.coach.told.get("lean", 0) == 0:         # until they're told
+                self.tip = TORSO * math.tan(math.radians(self.sideways)) * share * (-1 if right else 1)
 
     def _reach(self, step):
         """(hand, shoulder, hip) travel in picture heights, or None for arm down."""
@@ -254,7 +291,7 @@ class SimPerson:
     def _feet(self, step):
         """(sideways foot slip, lifted foot height) for the balance test."""
         lifted = 0.06 if step.stage == 3 and step.phase != "intro" else 0.0
-        if self.balance_break and step.sub == "hold" and step.stage == self.balance_break[0]:
+        if self.balance_break and step.sub == "hold" and step.stage == self.balance_break[0] and not (self.steadies and step.tries.get(step.stage)):
             self.truth["balance_break"] = self.balance_break[1]
             if self.t - step.hold_t0 >= self.balance_break[1]:
                 if not self.legs_visible:
@@ -312,7 +349,7 @@ class SimPerson:
             foot = np.array([0.89 + sign * 0.03 + (slip if side == 0 else 0.0), FLOOR - up])
             angle = math.radians(self.arm[side])
             along = np.array([sign * math.sin(angle), math.cos(angle)])
-            top = np.array([cx + sign * wide, hip_y - TORSO])
+            top = np.array([cx + self.tip + sign * wide, hip_y - TORSO])
             pts.update({s: top, e: top + 0.10 * along, w: top + 0.19 * along,
                         h: np.array([cx + sign * 0.035 * turn, hip_y]),
                         k: np.array([0.89 + sign * 0.033, FLOOR - SHANK - up]),

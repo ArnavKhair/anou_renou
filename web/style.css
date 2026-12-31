@@ -2,13 +2,15 @@
    Laid out on a fixed 80 x 45 rem picture, so 1rem = 1/80 of the screen's width (24 px at 1080p) and it looks
    the same on any TV. For reading from across the room, words are at least 1.6rem (38 px at 1080p), and nothing
    that matters is within 4rem of the sides or 2rem of the top and bottom, where some TVs cut the picture off.
-   The camera fills the screen. Everything else floats over its edges, so the middle, where arms and hands go, stays
-   clear: the dial top left, which exercise top right, what to do bottom left, the buttons bottom right. */
+   The camera fills the screen. Everything else floats over its sides, so the middle, where the person is, stays clear:
+   on the left the coach or the dial with what to do under it, on the right which exercise and the buttons. If they're
+   standing on the left, the two sides change places (sideways in page.js).
+   Seven sizes of type: 1.6 for what's extra, 1.9, 2.1, 2.5 for what to do, 3.1, 4.8, and 7.2 for the one thing to see. */
 :root { font-size: min(1.25vw, 2.22222vh); }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; cursor: none; }
-body { display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 400 1.8rem/1.3 var(--font); user-select: none; }
+body { display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 400 1.9rem/1.3 var(--font); user-select: none; }
 #tv-safe { position: relative; width: 80rem; height: 45rem; overflow: hidden; }
 #tv-safe > * { position: absolute; }
 ul, ol { list-style: none; padding: 0; }
@@ -19,98 +21,128 @@ h1 { font-weight: 600; letter-spacing: -.025em; }
 #view { width: 100%; height: 100%; display: block; transition: opacity .4s; }
 #view.new { animation: appear .5s ease-out; }
 @keyframes appear { from { opacity: 0; } }
-[data-scene=paused] #stage { background: #837871; }
+[data-scene=paused] #stage { background: #ffffff; }
 [data-scene=paused] #view { opacity: .35; }
-#lens { position: absolute; inset: 0 0 0 34rem; display: none; place-items: center; }
-#lens .eye { font-size: 2.5rem; }
+#lens { position: absolute; inset: 0 4rem 0 34rem; display: none; place-items: center; }
+/* Renou itself, so it's clear what to touch, and which way the cover goes */
+.slab { position: relative; width: 40rem; height: 15.8rem; border-radius: 2.6rem; background: #ffffff; box-shadow: 0 .7rem 0 var(--grey-300); }
+.slab > * { position: absolute; }
+.slab .eye { left: 1.8rem; top: 1.8rem; font-size: .84rem; }
+.slab .way { left: 3.2rem; top: 6.2rem; width: 8rem; fill: var(--ink); }
+.slab .knob { left: 14.6rem; top: 1.4rem; width: 13rem; height: 13rem; border-radius: 50%; background: var(--cta); border: 2.2rem solid var(--grey-900); }
+.slab .key { bottom: 2.4rem; width: 3.8rem; height: 3.8rem; border-radius: 50%; background: var(--grey-200); }
+.slab .key:nth-of-type(2) { left: 3rem; } .slab .key:nth-of-type(3) { left: 29rem; } .slab .key:nth-of-type(4) { left: 34.6rem; }
+[data-scene=uncover] .slab .cover, [data-step=paused] .slab .cover { animation: open 2.4s infinite; }
+@keyframes open { 0%, 20% { transform: none; } 60%, 100% { transform: translateX(-4.8em); } }
+[data-scene=cover] .slab .way { transform: scaleX(-1); }
+[data-scene=cover] .slab .eye.open .cover { animation: close 2.4s infinite; }
+@keyframes close { 0%, 20% { transform: translateX(-4.8em); } 60%, 100% { transform: none; } }
 .shut #lens { display: grid; }
 .shut #view { visibility: hidden; }
 
 /* ---- windows */
 .window { background: var(--glass); backdrop-filter: blur(1rem); border-radius: 2.2rem; transition: background-color .35s, color .35s, opacity .35s; }
 
-/* the dial. The outer ring is time; inside it is the coach, or whatever Renou is measuring.
+/* the dial. The outer ring is how far through they are; inside it is the coach, or whatever Renou is measuring.
    While a movement is being explained it opens up to show the coach large, then closes down to the dial again */
 #dial { left: 4rem; top: 2.6rem; width: 17rem; height: 17rem; border-radius: 8.5rem; overflow: hidden; transition: background-color .35s, color .35s, width .6s cubic-bezier(.4, 0, .1, 1), height .6s cubic-bezier(.4, 0, .1, 1), border-radius .6s; }
-[data-scene=learn] #dial { width: 26rem; height: 27rem; border-radius: 2.2rem; }
+[data-scene=learn] #dial { width: 25rem; height: 20.6rem; border-radius: 2.2rem; }
 #ring { width: 100%; height: 100%; display: block; }
 #count { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 #count.none { visibility: hidden; }
 #count.timed { padding-bottom: 1.6rem; }
-#big { font-size: 7.4rem; line-height: 1; font-weight: 300; letter-spacing: -.04em; }
-#big.long { font-size: 4.5rem; }
-#big.word { font-size: 3.6rem; font-weight: 400; letter-spacing: -.03em; }
+#big { font-size: 7.2rem; line-height: 1; font-weight: 300; letter-spacing: -.04em; }
+#big.long, #big.word { font-size: 4.8rem; }
+#big.word { font-weight: 400; }
+/* "Go": the whole dial turns over, so it can be seen without reading it */
+#dial.go { background: #ffffff; color: var(--grey-900); transition: none; }
+#dial.go #ring { visibility: hidden; }
+#dial.go #big { font-size: 7.2rem; font-weight: 600; }
 #big.pop { animation: pop .4s; }
 @keyframes pop { 30% { transform: scale(1.1); } }
 #unit, #about { font-size: 1.6rem; line-height: 1.1; color: var(--soft); }
 #clock { position: absolute; left: 0; right: 0; bottom: 1.9rem; text-align: center; font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
 
 /* resting: what's coming next */
-#next { display: none; left: 4rem; top: 20.6rem; width: 17rem; height: 13rem; overflow: hidden; }
+#next { display: none; left: 4rem; top: 20.6rem; width: 17rem; height: 12.2rem; overflow: hidden; }
 #coming { width: 100%; height: 100%; display: block; }
 [data-scene=rest] #next { display: block; }
 
 /* which exercise. It fades when a head or a hand is behind it (makeWay in page.js) */
 #what.aside { opacity: 0; }
+.shut #what.aside { opacity: 1; }
 #what { right: 4rem; top: 2.6rem; width: 24rem; padding: 1.5rem 1.7rem; }
-#title { font-size: 2.1rem; line-height: 1.1; white-space: nowrap; }
-#where { font-size: 1.6rem; line-height: 1; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
-#rail { display: flex; gap: .4rem; margin-top: 1.2rem; }
-#rail li { flex: 1; height: .4rem; border-radius: .2rem; font-size: 0; background: var(--line); transition: background-color .4s; }
-#rail :is(.done, .now) { background: var(--ink); }
-#rail .now { flex: 2; }
-#hint { font-size: 1.6rem; line-height: 1.2; color: var(--soft); margin-top: 1.1rem; }
-#hint:empty, #facts:empty, #rail:empty { display: none; }
-#facts { font-size: 1.7rem; line-height: 1.45; color: var(--soft); margin-top: 1.1rem; }
-#facts li.loud { color: var(--ink); font-weight: 600; }
-#status { display: flex; align-items: center; justify-content: space-between; margin-top: 1.2rem; }
+#title { font-size: 1.9rem; line-height: 1.1; white-space: nowrap; }
+#where { font-size: 1.6rem; line-height: 1; color: var(--soft); margin-top: .8rem; }
+#hint { font-size: 1.6rem; line-height: 1.2; color: var(--soft); margin-top: .9rem; }
+:is(#hint, #where):empty { display: none; }
+#status { margin-top: 1.1rem; padding-top: 1.1rem; border-top: .1rem solid var(--line); }
 #status p { display: flex; align-items: center; gap: .7rem; font-size: 1.6rem; line-height: 1; color: var(--soft); white-space: nowrap; }
 #status i { width: .9rem; height: .9rem; border-radius: 50%; border: .16rem solid var(--soft); }
 #status .on i { background: var(--sign); border-color: var(--sign); }
 
 /* what to do */
-#caption { left: 4rem; bottom: 2.6rem; max-width: 44rem; padding: 1.3rem 1.8rem; font-size: 2.7rem; line-height: 1.22; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+#caption { left: 4rem; top: 20.8rem; width: 25rem; padding: 1.3rem 1.8rem; font-size: 2.5rem; line-height: 1.22; font-weight: 600; letter-spacing: -.02em; text-wrap: pretty; }
+[data-scene=learn] #caption { top: 24.4rem; }
+[data-scene=rest] #caption { top: 33.8rem; }
+.flip :is(#dial, #next, #caption) { left: auto; right: 4rem; }
+.flip :is(#what, #legend) { right: auto; left: 4rem; }
 #caption:empty { display: none; }
 #caption.new { animation: rise .4s; }
 @keyframes rise { from { opacity: 0; transform: translateY(.6rem); } }
 
 /* what can be pressed: marks in one pill-shaped frame, the main one orange, as on Renou.
    The frame is light or dark gray, whichever stands out from the picture behind it (suitButtons in page.js) */
-#legend { right: 4rem; bottom: 2.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .8rem; font-size: 1.7rem; line-height: 1; }
+#legend { z-index: 1; right: 4rem; bottom: 2.6rem; display: flex; flex-direction: column; align-items: flex-end; gap: .8rem; font-size: 1.6rem; line-height: 1; }
+.flip #legend { align-items: flex-start; }
 #ways { display: flex; gap: .5rem; padding: .6rem; border-radius: 3rem; background: var(--grey-900); color: #ffffff; transition: background-color .5s, color .5s; }
 #ways.light { background: var(--grey-200); color: var(--grey-900); }
 #ways:empty { display: none; }
 #ways .cap { width: 4.6rem; height: 4.6rem; border: 0; }
 #ways .cap svg { width: 2.7rem; height: 2.7rem; }
 #ways .cap.space { background: var(--cta); color: var(--cta-ink); }
-/* the clock and the results have room for words */
-#ways.named { padding: 0; background: none; }
-#ways.named li { display: flex; align-items: center; gap: .7rem; height: 4rem; padding: 0 1.5rem 0 .75rem; border-radius: 2rem; white-space: nowrap; background: var(--cta); color: var(--cta-ink); font-weight: 600; }
-#ways.named .cap { width: 2.7rem; height: 2.7rem; background: var(--cta-ink); color: var(--cta); }
+/* the one that needs its word: help */
+#ways:not(.named) li.more { display: flex; align-items: center; padding-right: 1.4rem; font-size: 1.9rem; font-weight: 600; }
+/* when there's a moment to read, one window with each mark and its words: what to say, and which button it is.
+   Finish is a little apart from the others, as on Renou */
+#panel { display: flex; flex-direction: column; align-items: flex-end; }
+.flip #panel { align-items: flex-start; }
+#panel.named { align-items: stretch; padding: 1.3rem; border-radius: 2.2rem; background: var(--glass); backdrop-filter: blur(1rem); }
+#ways.named { flex-direction: column; align-items: stretch; gap: .6rem; padding: 0; background: none; border-radius: 0; }
+#ways.named li { display: flex; align-items: center; gap: .9rem; height: 4rem; padding: 0 1.7rem 0 .7rem; border-radius: 2rem; white-space: nowrap; background: var(--grey-200); color: var(--grey-900); font-size: 1.9rem; font-weight: 600; }
+#ways.named li.space { background: var(--cta); color: var(--cta-ink); }
+#ways.named li.end:not(:first-child) { margin-top: .6rem; }
+#ways.named .cap { width: 2.7rem; height: 2.7rem; background: var(--grey-900); color: #ffffff; }
+#ways.named .cap.space { background: var(--cta-ink); color: var(--cta); }
 #ways.named .cap svg { width: 58%; height: 58%; }
-#how, #helper { font-size: 1.6rem; padding: .9rem 1.3rem; border-radius: 1.7rem; background: var(--glass); backdrop-filter: blur(1rem); }
+#how { display: block; max-width: 24rem; line-height: 1.3; color: var(--soft); }
+.named #how { max-width: 18rem; margin: 0 .4rem 1.1rem; }
+#panel:not(.named) #how, #helper { margin-bottom: .8rem; padding: .9rem 1.3rem; border-radius: 1.7rem; background: var(--glass); backdrop-filter: blur(1rem); }
+#helper { margin: 0; }
 :is(#how, #helper):empty { display: none; }
 
-/* what Renou heard */
-#heard { left: 50%; bottom: 14rem; font-size: 2.6rem; line-height: 1; font-weight: 600; padding: 1.3rem 2.2rem; border-radius: 4rem; background: var(--ink); color: var(--bg); white-space: nowrap; opacity: 0; transform: translateX(-50%); }
+/* what Renou heard, right by the buttons */
+#heard { position: absolute; right: 0; bottom: calc(100% + .8rem); font-size: 1.9rem; line-height: 1; font-weight: 600; padding: 1.1rem 1.7rem; border-radius: 2.2rem; background: var(--ink); color: var(--bg); white-space: nowrap; opacity: 0; }
+.flip #heard { right: auto; left: 0; }
 #heard.show { animation: heard 1.9s; }
-@keyframes heard { 0% { opacity: 0; transform: translate(-50%, 1rem); } 10%, 80% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, 0); } }
+@keyframes heard { 0% { opacity: 0; transform: translateY(.6rem); } 10%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
 /* ---- the camera is off: a clock, or the camera's cover. Nothing to float over, so no windows */
 :is([data-scene=idle], .shut) #stage { background: var(--bg); }
-:is([data-scene=idle], .shut) :is(#dial, #next, #rail, #where) { display: none; }
+:is([data-scene=idle], .shut) :is(#dial, #next, #where) { display: none; }
 [data-scene=idle] #status { display: none; }
-:is([data-scene=idle], .shut) :is(.window, #how) { background: none; backdrop-filter: none; padding: 0; transition: none; }
+:is([data-scene=idle], .shut) :is(.window, #how, #panel) { background: none !important; backdrop-filter: none !important; padding: 0 !important; transition: none; }
 :is([data-scene=idle], .shut) #how { color: var(--soft); }
 :is([data-scene=idle], .shut) #what { left: 4rem; right: auto; top: 6.4rem; width: 32rem; }
-:is([data-scene=idle], .shut) #title { font-size: 5.6rem; font-weight: 300; letter-spacing: -.05em; white-space: normal; }
-:is([data-scene=idle], .shut) #caption { bottom: auto; top: 24.4rem; max-width: 30rem; font-size: 3rem; }
-[data-scene=idle] #legend { right: auto; left: 4rem; bottom: 3.6rem; }
-[data-scene=idle] #legend { flex-direction: row-reverse; align-items: center; gap: 1.2rem; }
-[data-scene=idle] #how { font-size: 1.9rem; order: 1; }
-[data-scene=idle] #hint { font-size: 2.1rem; line-height: 1.4; width: 27rem; margin-top: 2rem; text-wrap: balance; }
-[data-scene=idle] #caption { top: 31.4rem; white-space: nowrap; }
-.shut #status { justify-content: flex-start; margin-top: 2rem; }
+:is([data-scene=idle], .shut) #title { font-size: 4.8rem; font-weight: 300; letter-spacing: -.05em; white-space: normal; }
+:is([data-scene=idle], .shut) #caption { left: 4rem; right: auto; top: 18.4rem; width: 28rem; font-size: 2.5rem; }
+[data-scene=idle] #legend { right: auto; left: 4rem; bottom: 3.6rem; align-items: flex-start; }
+[data-scene=idle] #how { font-size: 1.9rem; margin: 0 0 1.4rem; }
+[data-scene=idle] #ways { flex-direction: row; gap: 1.2rem; }
+[data-scene=idle] #hint { font-size: 1.9rem; line-height: 1.4; width: 27rem; margin-top: 2rem; text-wrap: balance; }
+[data-scene=idle] #caption { top: 27.4rem; white-space: nowrap; }
+/* whether the camera and mic are on: always there, never between the words */
+.shut #status { position: absolute; top: 32.6rem; margin: 0; padding: 0; border: 0; }
 
 /* ---- is someone with you? Two cards, each with the mark of the button that picks it */
 #who { display: none; right: 4rem; top: 4.6rem; width: 42rem; gap: 1.6rem; }
@@ -118,34 +150,93 @@ h1 { font-weight: 600; letter-spacing: -.025em; }
 #who.new { animation: rise .5s; }
 #who li { flex: 1; padding: 1.8rem 1rem 1.8rem; border-radius: 2.2rem; background: #ffffff; transition: opacity .4s; }
 #who canvas { width: 100%; height: 18.6rem; display: block; }
-#who p { display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-top: 1.1rem; font-size: 1.75rem; line-height: 1; font-weight: 600; white-space: nowrap; }
+#who p { display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-top: 1.1rem; font-size: 1.6rem; line-height: 1; font-weight: 600; white-space: nowrap; }
 #who .cap { width: 4.2rem; height: 4.2rem; border: 0; background: var(--grey-900); color: #ffffff; }
 #who .cap.space { background: var(--cta); color: var(--cta-ink); }
 #who .cap svg { width: 55%; height: 55%; }
+#who small { display: block; margin-top: 1rem; text-align: center; font-size: 1.6rem; line-height: 1.35; color: var(--grey-800); }
+#who small:empty { display: none; }
 #who.chosen[data-picked='0'] .more, #who.chosen[data-picked='1'] .space { opacity: .3; }
 [data-scene=who] :is(#lens, #status) { display: none; }
 [data-scene=who] #what { width: 28rem; }
-[data-scene=who] #title { font-size: 5rem; text-wrap: balance; }
-[data-scene=who] #legend { flex-direction: row; align-items: center; gap: 1.2rem; }
+[data-scene=who] #title { text-wrap: balance; }
+[data-scene=who] #legend { right: auto; left: 4rem; bottom: 3.6rem; align-items: flex-start; }
+[data-scene=who] #how { position: absolute; left: 30rem; bottom: 1.2rem; width: 42rem; max-width: none; margin: 0; text-align: center; font-size: 1.9rem; }
+[data-scene=who][data-step=support] #who { top: 3.4rem; }
+[data-scene=who][data-step=support] #who canvas { height: 15.6rem; }
 
-/* ---- results */
+/* ---- finding a place for Renou */
+#spot { display: none; right: 3rem; top: 3rem; width: 44rem; height: 30.5rem; }
+[data-scene=where] #spot { display: block; }
+[data-scene=where] #lens { display: none; }
+[data-scene=where] #ways { flex-direction: row; }
+[data-scene=where] #ways.named li.end { margin: 0; }
+
+/* ---- "are you all right?", and what to do if not. Nothing else is on the screen, and the picture stays, dimmed */
+#care { display: none; inset: 0; padding: 6.4rem 4rem 0; background: var(--bg); color: var(--ink); }
+:is([data-scene=check], [data-scene=help], [data-scene=health]) #care { display: block; }
+:is([data-scene=check], [data-scene=help], [data-scene=health]) :is(#dial, #what, #next, #caption) { display: none; }
+#care h1 { text-wrap: balance; font-size: 7.2rem; line-height: 1.1; font-weight: 600; letter-spacing: -.05em; }
+#care p { max-width: 68rem; margin-top: 2.6rem; font-size: 3.1rem; line-height: 1.35; font-weight: 600; letter-spacing: -.02em; }
+#care small { display: block; margin-top: 1.6rem; font-size: 2.5rem; color: var(--soft); }
+#care :is(p, small):empty { display: none; }
+#care ul { position: absolute; left: 4rem; right: 4rem; top: 23rem; display: flex; gap: 2rem; }
+#care li { flex: 1; display: flex; align-items: center; gap: 2rem; height: 13rem; padding: 0 3rem; border-radius: 2.2rem; background: #ffffff; color: var(--grey-900); font-size: 3.1rem; line-height: 1.1; font-weight: 600; }
+#care .cap { flex: none; width: 6.4rem; height: 6.4rem; border: 0; background: var(--grey-900); color: #ffffff; }
+#care .cap.space { background: var(--cta); color: var(--cta-ink); }
+#care .cap svg { width: 55%; height: 55%; }
+/* questions while setting up: nothing is wrong, so they're quieter */
+[data-scene=health] #care { padding-top: 4.6rem; }
+[data-scene=health] #care h1 { font-size: 4.8rem; line-height: 1.15; font-weight: 400; max-width: 82rem; min-height: 11rem; }
+[data-scene=health] #care p { margin-top: 1.4rem; font-size: 1.9rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+/* here the thing to do is get help, not press the button, so the button is as quiet as the others */
+[data-scene=help] #ways.named li.space { background: var(--grey-200); color: var(--grey-900); }
+[data-scene=help] #ways.named .cap.space { background: var(--cta); color: var(--cta-ink); }
+:is([data-scene=check], [data-scene=help], [data-scene=health]) #panel { background: none; backdrop-filter: none; padding: 0; }
+[data-scene=help] #ways { flex-direction: row; }
+[data-scene=help] #ways.named li.end { margin: 0; }
+
+/* ---- results: what it came to on the left, the details on the right */
 #results { display: none; inset: 0; background: var(--bg); }
 [data-scene=results] #results { display: block; }
-[data-scene=results] :is(#stage, #what, #dial, #next, #caption) { display: none; }
-#results header { position: absolute; left: 4rem; top: 4.2rem; width: 20rem; }
-#results h1 { font-size: 4.6rem; line-height: 1.1; font-weight: 300; letter-spacing: -.045em; }
-#day { white-space: pre-line; font-size: 1.9rem; color: var(--soft); margin-top: 1rem; }
-#note { position: absolute; left: 0; top: 22.4rem; width: 17.4rem; font-size: 1.6rem; line-height: 1.4; color: var(--soft); }
-[data-scene=results] #legend { right: auto; left: 4rem; bottom: 3.4rem; }
-#rows { position: absolute; left: 24rem; right: 4rem; top: 3.4rem; bottom: 3.4rem; display: flex; flex-direction: column; }
-#rows li { flex: 1; display: grid; grid-template-columns: 15.4rem 17rem 4rem minmax(0, 1fr); gap: .9rem; align-items: center; border-top: .1rem solid var(--line); animation: rise .5s both; }
+[data-scene=results] :is(#stage, #what, #dial, #next, #caption, #how) { display: none; }
+#results header { position: absolute; left: 4rem; top: 3.4rem; bottom: 2.8rem; width: 23rem; display: flex; flex-direction: column; }
+#day { font-size: 1.6rem; color: var(--soft); }
+#results h1 { font-size: 3.1rem; line-height: 1.15; font-weight: 400; letter-spacing: -.04em; margin-top: .9rem; text-wrap: balance; }
+#results.short h1 { font-size: 4.8rem; line-height: 1.1; }
+#better { margin-top: 1.2rem; font-size: 1.9rem; }
+#todo { margin-top: 1.8rem; font-size: 1.6rem; font-weight: 600; color: var(--soft); }
+#practise { margin-top: .4rem; font-size: 1.9rem; line-height: 1.35; font-weight: 600; }
+#practise small { display: block; margin-top: .3rem; font-size: 1.6rem; font-weight: 400; }
+#again { margin-top: 1.4rem; font-size: 1.9rem; }
+#results :is(p, h2):empty { display: none; }
+#note { margin-top: auto; font-size: 1.6rem; line-height: 1.35; color: var(--soft); }
+#note b { color: var(--ink); font-weight: 600; }
+[data-scene=results] #legend { bottom: 2.8rem; }
+[data-scene=results] #ways { flex-direction: row; }
+[data-scene=results] #panel { background: none; backdrop-filter: none; padding: 0; }
+#rows { position: absolute; left: 30rem; right: 4rem; top: 3.4rem; bottom: 8.4rem; display: flex; flex-direction: column; }
+#rows li { flex: 1; max-height: 6rem; display: grid; grid-template-columns: 14.6rem 14.4rem minmax(0, 1fr); column-gap: .8rem; align-items: center; border-top: .1rem solid var(--line); animation: rise .5s both; }
 #rows li:last-child { border-bottom: .1rem solid var(--line); }
-#rows span { font-size: 1.6rem; }
-#rows b { font-size: 2.5rem; font-weight: 300; white-space: pre; line-height: 1.1; letter-spacing: -.03em; }
-#rows .skipped b { font-size: 1.8rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
+.sending #rows { display: none; }
+#send { display: none; position: absolute; left: 30rem; right: 4rem; top: 3.4rem; }
+.sending #send { display: grid; grid-template-columns: 31rem 1fr; gap: 0 2rem; align-items: center; }
+#square { border-radius: 1.2rem; image-rendering: pixelated; }
+#send ol { counter-reset: n; font-size: 1.9rem; line-height: 1.3; }
+#send li { counter-increment: n; margin-bottom: 1.4rem; }
+#send li::before { content: counter(n) ". "; font-weight: 600; }
+#send p { grid-column: 1 / -1; margin-top: 1.2rem; font-size: 1.6rem; color: var(--soft); }
+#rows span { font-size: 1.6rem; white-space: nowrap; }
+#rows b { font-size: 1.9rem; font-weight: 400; white-space: nowrap; line-height: 1.2; letter-spacing: -.02em; display: flex; }
+#rows b i { font-style: normal; flex: 0 0 7.4rem; }
+#rows div { display: none; }
+#rows .trend div { display: block; }
+#rows li.trend { grid-template-columns: 14.6rem 14.4rem 3.4rem minmax(0, 1fr); }
+#rows .skipped b { font-size: 1.6rem; font-weight: 400; letter-spacing: 0; color: var(--soft); }
 #rows svg { width: 100%; height: 2.4rem; overflow: visible; }
 #rows .line { fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linejoin: round; }
 #rows .dot { fill: var(--ink); }
-#rows em { text-wrap: balance; font-style: normal; font-size: 1.6rem; color: var(--soft); line-height: 1.2; }
+#rows em:empty { display: none; }
+#rows em { font-style: normal; font-size: 1.6rem; color: var(--soft); line-height: 1.2; }
 #rows .discuss :is(b, em) { color: var(--ink); font-weight: 600; }
-#gone { position: fixed; inset: 0; display: grid; place-items: center; background: #3f3734; color: #ffffff; font-size: 3rem; }
+#gone { position: fixed; inset: 0; display: grid; place-items: center; background: #3f3734; color: #ffffff; font-size: 3.1rem; }

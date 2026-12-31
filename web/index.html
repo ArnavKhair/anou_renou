@@ -14,28 +14,33 @@
 <div id="tv-safe">
   <section id="stage">
     <canvas id="view"></canvas>
-    <div id="lens" aria-hidden="true"><div class="eye"><i class="glass"></i><i class="led"></i><i class="cover"></i></div></div>
+    <div id="lens" aria-hidden="true"><div class="slab"><div class="eye"><i class="glass"></i><i class="led"></i><i class="cover"></i></div><svg class="way" viewBox="0 0 96 24"><path d="M94 10H26V2L2 12l24 10v-8h68z"/></svg><i class="knob"></i><i class="key"></i><i class="key"></i><i class="key"></i></div></div>
   </section>
 
   <div id="dial" class="window"><canvas id="ring"></canvas><div id="count"><small id="about" hidden>about</small><b id="big"></b><span id="unit"></span></div><p id="clock"></p></div>
   <div id="next" class="window"><canvas id="coming"></canvas></div>
   <section id="what" class="window">
     <h1 id="title"></h1>
-    <ol id="rail" aria-label="Exercises today"></ol>
     <p id="hint"></p>
-    <ul id="facts"></ul>
-    <div id="status"><span id="where"></span><p id="camera"><i></i><span>Camera covered</span></p></div>
+    <p id="where"></p>
+    <div id="status"><p id="camera"><i></i><span>Camera covered</span></p></div>
   </section>
   <p id="caption" class="window" role="status"></p>
-  <div id="legend"><span id="helper"></span><span id="how"></span><ul id="ways"></ul></div>
-  <p id="heard" role="status"></p>
+  <div id="legend"><p id="heard" role="status"></p><span id="helper"></span><div id="panel"><span id="how"></span><ul id="ways"></ul></div></div>
 
   <ul id="who">
-    <li class="space"><canvas id="me"></canvas><p><i class="cap space"></i><span>Just me</span></p></li>
-    <li class="more"><canvas id="us"></canvas><p><i class="cap more"></i><span>Someone’s with me</span></p></li>
+    <li class="space"><canvas id="me"></canvas><p><i class="cap space"></i><span>Just me</span></p><small></small></li>
+    <li class="more"><canvas id="us"></canvas><p><i class="cap more"></i><span>Someone’s with me</span></p><small></small></li>
   </ul>
 
-  <section id="results"><header><h1>Your results</h1><p id="day"></p><p id="note"></p></header><ul id="rows"></ul></section>
+  <canvas id="spot"></canvas>
+  <section id="care"><h1></h1><p></p><small></small><ul></ul></section>
+
+  <section id="results">
+    <header><p id="day"></p><h1></h1><p id="better"></p><h2 id="todo">One thing to practise</h2><p id="practise"></p><p id="again"></p><p id="note"></p></header>
+    <ul id="rows"></ul>
+    <div id="send"><canvas id="square"></canvas><ol><li>Open the camera on your phone.</li><li>Point it at the square.</li><li>Choose who to send it to.</li></ol><p>Renou doesn’t send anything itself.</p></div>
+  </section>
 </div>
 <div id="gone" hidden><p>Renou has stopped.</p></div>
 <script src="link.js"></script>

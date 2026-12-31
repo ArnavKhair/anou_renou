@@ -5,7 +5,7 @@ A hold ends when the hips or shoulders shift suddenly, when the helper says "foo
 the feet in view, when a foot moves. Renou can't tell which stance someone is in: with the
 feet out of view it takes their word for it, and even in view half step and heel to toe look alike.
 
-On one's own there are three stances, not four: standing on one leg needs someone beside you. Holding heel to toe
+On one's own and in the everyday sessions there are three stances, not four: standing on one leg needs someone beside you. Holding heel to toe
 is the point that matters for STEADI, and that's still there. The same three with a hand on the chair, but then
 stopping short says nothing about STEADI."""
 import numpy as np
@@ -24,14 +24,20 @@ class Balance(Exercise):
     intro = L.BALANCE
     not_ready = L.STAND_FACING
     go = None
-    can_hold = True
+    can_hold = upright = True
+    go_word = "Hold"
 
     def __init__(self, cal):
         super().__init__(cal)
         self.stage = 0
-        self.stances = 3 if cal.alone or cal.hold else 4
+        # One leg is only for a check-up with someone there. Having company doesn't make it safe to practise
+        self.stances = 3 if cal.alone or cal.hold or cal.practice else 4
+        if self.stances == 3:
+            self.intro = self.hud.caption = L.pick(L.BALANCE, True, cal.hold, cal.chair)
         self.holds = []
         self.sways = []
+        self.chair_used = False        # they may have held on, the second time
+        self.tries = {}                # {stance: how many goes it took}, only where it took more than one
         self.use_feet = None           # decided once at the start, so all four stances are judged alike
         self.seen_feet = []
         self.hud.unit = "seconds"
@@ -46,11 +52,30 @@ class Balance(Exercise):
         self.last_seen = None
         self.trace = []
         self.helper_stop = False
+        self.told = set()              # how far along it is, said out loud: not everyone can read the dial
+        self.hud.unit = "seconds"
         self.still.reset()
 
     def redo(self):
+        if self.phase in ("ask", "outro"):
+            return super().redo()
         self._new_stance()
         return True
+
+    @property
+    def banked(self):
+        """Every hold so far still stands, so only this stance is done again."""
+        return bool(self.holds)
+
+    def again(self, line=""):
+        """This stance once more. The better of the two counts, and it's noted that there were two."""
+        self.tries[self.stage] = 2
+        self.chair_used = self.cal.chair and not self.cal.hold and self.cal.practice       # Renou has just offered it, so it can't say they stood free
+        self.hud.live, self.phase = {}, "running"
+        self._new_stance()
+
+    def moving_since(self):
+        return self.hold_t0 if self.sub == "hold" else None
 
     def legs(self, kp):
         return P.feet_seen(kp)
@@ -62,6 +87,7 @@ class Balance(Exercise):
         return ok
 
     def on_key(self, key, t):
+        super().on_key(key, t)
         if key == "foot" and self.sub == "hold":
             self.helper_stop = True
 
@@ -93,7 +119,7 @@ class Balance(Exercise):
             self.told_at = t
         waited = t - self.told_at
         if waited > C.BALANCE_SETUP_MAX_S:
-            self._end_hold(0.0)
+            self._end_hold(0.0, L.NEVER_STILL)
             return
         if kp is None:
             self.still.reset()
@@ -114,7 +140,7 @@ class Balance(Exercise):
         if self.still.update(t, watch, C.BALANCE_STILL_TOL * torso) and waited >= C.BALANCE_GET_READY_S:
             self.ref_hip, self.ref_shoulder, self.ref_feet = P.hip(kp), P.shoulder(kp), feet
             self.hold_t0 = self.last_seen = t
-            self.sub = "hold"
+            self.sub, self.hud.unit = "hold", f"of {C.HOLD_S:g} s"
             self.say(L.HOLD)
             self.hud.caption = L.HOLD_NOW
 
@@ -143,7 +169,7 @@ class Balance(Exercise):
     def _hold(self, t, kp):
         held = t - self.hold_t0
         if self.helper_stop:
-            self._end_hold(held)
+            self._end_hold(held, L.STOPPED_FOOT)
             return
         if kp is None:
             if t - self.last_seen > C.BALANCE_LOST_S:
@@ -157,7 +183,7 @@ class Balance(Exercise):
             if self.break_since is None:
                 self.break_since = t
             if t - self.break_since >= C.BREAK_S:
-                self._end_hold(self.break_since - self.hold_t0)
+                self._end_hold(self.break_since - self.hold_t0, L.STOPPED_MOVED)
                 return
         else:
             self.break_since = None
@@ -165,21 +191,45 @@ class Balance(Exercise):
         if held >= C.HOLD_S and self.break_since is None:
             self._end_hold(C.HOLD_S)
             return
+        for at, line in ((C.HOLD_S / 2, L.HOLD_HALF), (C.HOLD_S - 3, L.HOLD_NEARLY)):
+            if held >= at and line not in self.told:
+                self.told.add(line)
+                self.say(line)
         self.hud.big = str(min(int(held) + 1, int(C.HOLD_S)))
         self.hud.progress = min(held / C.HOLD_S, 1.0)
 
-    def _end_hold(self, seconds):
-        seconds = round(min(seconds, C.HOLD_S), 1)
-        self.holds.append(seconds)
+    def _end_hold(self, seconds, why=""):
+        # Rounded down, so that 9.96 can't turn into the full ten
+        seconds = min(int(seconds * 10) / 10, C.HOLD_S)
         # Side-to-side spread of the shoulders, % of torso. Experimental: own baseline only
-        self.sways.append(round(100 * float(np.std(self.trace)) / self.cal.front_torso, 1) if self.trace else None)
-        if seconds >= C.HOLD_S and self.stage < self.stances - 1:
-            self.say(L.HELD[self.stage % len(L.HELD)])
-            self.stage += 1
-            self._new_stance()
-            return
+        sway = round(100 * float(np.std(self.trace)) / self.cal.front_torso, 1) if self.trace else None
+        if self.stage == len(self.holds):
+            self.holds.append(seconds)
+            self.sways.append(sway)
+        elif seconds > self.holds[self.stage]:
+            self.holds[self.stage], self.sways[self.stage] = seconds, sway
+        full = seconds >= C.HOLD_S
+        self.hud.progress = seconds / C.HOLD_S
+        self.hud.big, self.hud.unit = ("", "seconds") if full else (f"{seconds:g}", f"of {C.HOLD_S:g} s")
         passed = sum(h >= C.HOLD_S for h in self.holds)
-        self.hud.big = ""
         # STEADI: not holding heel-to-toe for 10 s is the point worth raising
-        self.finish({"holds": self.holds, "passed": passed, "stances": self.stances, "sway": self.sways, "discuss": passed < 3 and not self.cal.hold},
-                    L.BALANCE_ALL if passed == self.stances else L.BALANCE_STOP)
+        result = {"holds": list(self.holds), "passed": passed, "stances": self.stances, "sway": list(self.sways),
+                  "discuss": passed < 3 and not self.cal.hold}
+        if self.chair_used:
+            result["chair_used"] = True
+        if self.tries:
+            result["tries"] = [self.tries.get(i, 1) for i in range(len(self.holds))]
+        if full and self.stage < self.stances - 1:
+            self.say(L.THERE_IT_IS if self.retried else L.HELD[self.stage % len(L.HELD)])
+            self.stage += 1
+            # The next one gets its own second go. Stopping now would keep what they've held up to here
+            self.retried, self.complete = False, False
+            self.result = self.judged({**result, "discuss": False, "partial": True})
+            self._new_stance()
+        elif full:
+            self.finish(result, L.BALANCE_ALL)
+        else:
+            # What they managed first, then why the clock stopped
+            line = why if why == L.NEVER_STILL else f"{L.held_for(seconds)} {why}"
+            ask = L.pick(L.BALANCE_AGAIN_ASK, self.cal.alone, self.cal.hold, self.cal.chair)
+            self.fall_short(result, line, ask, "Try again", L.BALANCE_STOP)

@@ -111,7 +111,7 @@ def test_a_hand_from_the_helper_marks_it_as_assisted():
     assert out["balance"]["assisted"] and out["balance"]["assisted_by"] == ["seen"]
     assert "assisted" not in out["arm_raise"] and said.count(L.ASSISTED) == 1
     assert out["balance"]["holds"] == [10.0] * 4       # noted, not interrupted
-    assert [r[0] for r in R.rows(out)] == ["Arm raise", "Balance (assisted)"]
+    assert [r[0] for r in R.rows(out)] == ["Arm raise", "Balance (with a hand)"]
 
 
 def test_a_brush_isnt_help():
@@ -169,7 +169,7 @@ def test_assisted_is_only_compared_with_assisted():
     r = {"method": "upper_body", "confidence": "high", "why": "", "count": 12, "discuss": False}
     last = R.remember({}, {"chair_stand": {**r, "count": 9}})
     assert R.rows({"chair_stand": r}, last)[0][2] == "3 stands more than last time"
-    assert R.rows({"chair_stand": {**r, "assisted": True}}, last)[0][2] == ""
+    assert "last time" not in R.rows({"chair_stand": {**r, "assisted": True}}, last)[0][2]
 
 
 def test_nobody_is_asked_on_their_own():

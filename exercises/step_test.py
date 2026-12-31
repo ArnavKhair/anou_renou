@@ -72,6 +72,7 @@ class _March(Exercise):
     not_ready = "Please stand and face me"
     trust = "low"                      # sway only
     up_at, down_at = C.KNEE_UP_AT, C.KNEE_DOWN_AT
+    upright = True
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -118,53 +119,22 @@ class StepTest(_March):
     def __init__(self, cal):
         super().__init__(cal)
         self.first = None              # (result, evidence) of the first minute
-        self.since = self.asked = None # when the question began, and when it was last being said
-        self.more = False              # the answer
         self.lead = L.STEPS_MORE       # what comes before "Ready?"
 
     @property
     def banked(self):
         return self.first is not None
 
-    def on_key(self, key, t):
-        if self.phase == "ask" and key in ("space", "skip") and self.since is not None and t - self.since > 0.7:
-            self.more, self.phase = key == "space", "answered"       # not a press that was meant for the march
-
-    def update(self, frame, speaking):
-        if self.phase == "ask":
-            self.since = frame.t if self.since is None else self.since
-            if speaking or self.asked is None:
-                self.asked = frame.t
-            waited = frame.t - self.asked
-            self.hud.progress = min(waited / C.STEP_MORE_WAIT_S, 1.0)
-            if waited >= C.STEP_MORE_WAIT_S:
-                self._close(L.STEPS_ENOUGH)
-        elif self.phase == "answered":
-            if self.more:
-                self._another()
-            else:
-                self._close(L.STEPS_ENOUGH)
+    def answered(self, yes):
+        if yes:
+            self.again()
         else:
-            super().update(frame, speaking)
+            self._close(L.STEPS_ENOUGH)
 
-    def redo(self):
-        """Only what came after the first minute: the question again, or the second minute again."""
-        if not self.banked:
-            return False
-        if self.phase == "ask":
-            self._ask()
-        elif self.phase != "outro":
-            self.more, self.lead, self.phase = True, "", "answered"
-        return True
-
-    def _ask(self):
-        self.say(L.STEPS_ASK)
-        self.phase, self.since, self.asked = "ask", None, None
-        self.hud.caption, self.hud.hint, self.hud.clock = L.STEPS_ASK, "", ""
-        self.hud.progress, self.hud.guide_y, self.hud.legs = 0.0, None, False
-
-    def _another(self):
+    def again(self, line=""):
+        """The second minute: from the start, or from the start again if it was interrupted."""
         self.say(f"{self.lead} {L.READY}".strip())
+        self.lead = ""
         self._new_counters()
         self.evidence, self.cheered = Evidence(), set()
         self.hud.big, self.hud.progress = "", None
@@ -190,9 +160,9 @@ class StepTest(_March):
             if self.line and n >= C.STEP_MORE_MIN:
                 self.first, self.result = (result, self.evidence), self.judged(result)
                 self.say(line)
-                self._ask()
+                self.ask(L.STEPS_ASK, "Keep going", "That's enough")
             else:
-                self.finish(result, line)
+                self.finish(result, line, complete=n > 0)
             return
         self.march(frame)
         if not self.line:
@@ -201,17 +171,26 @@ class StepTest(_March):
             if at - 1 < left <= at < self.seconds:
                 self.cheer(line)
         self.hud.caption = L.STEPS_LINE if self.hud.guide_y else L.STEPS_NOW
-        self.hud.hint = self.hud.clock = f"{int(left) // 60}:{int(left) % 60:02d} left"
+        self.hud.hint = self.hud.clock = f"{math.ceil(left)} s left"
         self.hud.progress = 1 - left / self.seconds
 
 
 class ShortMarch(StepTest):
-    """Under a minute, a hand on the chair, knees as high as is comfortable."""
+    """Under a minute to begin with, a hand on the chair, knees as high as is comfortable."""
     name, title = "short_march", "Easy march"
     intro = L.MARCH
     seconds, line = C.SHORT_MARCH_S, False
     can_hold = needs_chair = True
     up_at, down_at = C.DUAL_KNEE_UP_AT, C.DUAL_KNEE_DOWN_AT
+
+    def __init__(self, cal):
+        super().__init__(cal)
+        self.seconds = cal.goal(self.name, cal.hold)
+        self.intro = self.hud.caption = L.march(self.seconds)
+
+    def judged(self, result):
+        """Only compared with others of the same length."""
+        return super().judged(result if self.seconds == C.SHORT_MARCH_S else {**result, "seconds": self.seconds})
 
 
 class DualTaskMarch(_March):
@@ -238,7 +217,7 @@ class DualTaskMarch(_March):
             self.hud.guide_y = None    # any comfortable height will do here
             self.hud.caption = L.DUAL_COUNT_NOW if self.part else L.DUAL_NOW
             self.hud.hint = plural(int(left) + 1, "second") + " left"
-            self.hud.clock = f"{int(left) + 1} s left"
+            self.hud.clock = f"{math.ceil(left)} s left"
             self.hud.progress = 1 - left / C.DUAL_S
             return
         self.counts.append((self.knee.count, self.sway.count))

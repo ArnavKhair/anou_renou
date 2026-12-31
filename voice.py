@@ -177,7 +177,8 @@ class Speaker:
         self.pending = 0
         self.generation = 0        # goes up on hush(), so queued lines are dropped
         self.now_saying, self.began, self.sentence = "", 0.0, ""
-        self.recent = deque(maxlen=3)              # [line, when it ended]
+        self.recent = deque(maxlen=4)              # [sentence, when it ended]
+        self.loudness = remembered_loudness()
         if self.studio:
             if hasattr(voice, "load"):
                 voice.load()                       # now rather than in the middle of an exercise
@@ -196,6 +197,9 @@ class Speaker:
 
     def echoes(self, phrase):
         """True if Renou has just said these words, so the mic probably heard the TV and not a person."""
+        if calls_for_help(phrase):                 # never ignored. Renou itself never says only this
+            return False
+        # Sentence by sentence: "if turning makes you dizzy, say skip" mustn't mean that skip does nothing until the end
         now, words = time.monotonic(), re.compile(rf"\b{re.escape(phrase)}\b")
         return any(words.search(text.lower()) and now - ended < C.ECHO_S for text, ended in list(self.recent))
 
@@ -210,6 +214,17 @@ class Speaker:
         """Stop now and forget anything queued."""
         with self.lock:
             self.generation += 1
+
+    def change_loudness(self, by):
+        """"Louder" and "quieter". It's remembered."""
+        self.loudness = min(max(self.loudness + by, 0), len(C.LOUDNESS) - 1)
+        try:
+            LOUDNESS_FILE.parent.mkdir(exist_ok=True)
+            LOUDNESS_FILE.write_text(str(self.loudness))
+        except OSError as e:
+            print(f"Couldn't remember how loud ({e}).")
+        self.hush()
+        self.say(L.LOUDNESS)
 
     def _run(self):
         out = Loudspeaker()
@@ -235,8 +250,7 @@ class Speaker:
             return
         print(f"Renou: {text}")
         self.now_saying, self.began = text, time.monotonic()
-        heard = [text, float("inf")]
-        self.recent.append(heard)
+        heard = None
         out.open()
         for i, (part, sound) in enumerate(zip(parts, sounds)):
             if i:
@@ -245,15 +259,20 @@ class Speaker:
                 time.sleep(0.01)                   # still being made
             if not wanted():
                 break
+            if heard:
+                heard[1] = time.monotonic()
+            heard = [part, float("inf")]
+            self.recent.append(heard)
             self.sentence = part
             try:
                 clip = sound.result()[0] if sound else None
             except Exception as e:                 # the captions carry on without it
                 clip = None
                 print(f"Couldn't say that ({e}).")
-            out.play(np.zeros(len(part) * out.RATE // 15, np.int16) if clip is None else soft_edges(clip), wanted)
+            out.play(np.zeros(len(part) * out.RATE // 15, np.int16) if clip is None else louder(soft_edges(clip), C.LOUDNESS[self.loudness]), wanted)
         out.finish()
-        heard[1] = time.monotonic()
+        if heard:
+            heard[1] = time.monotonic()
 
 
 class Loudspeaker:
@@ -328,6 +347,27 @@ class Loudspeaker:
             end = time.monotonic() + self.in_hand() + 0.3
             while self.in_hand() > 0 and time.monotonic() < end:
                 time.sleep(0.005)
+
+
+LOUDNESS_FILE = Path(__file__).parent / C.LOUDNESS_FILE
+
+
+def remembered_loudness():
+    try:
+        return min(max(int(LOUDNESS_FILE.read_text()), 0), len(C.LOUDNESS) - 1)
+    except (OSError, ValueError):
+        return C.LOUDNESS.index(1.0)
+
+
+def louder(sound, by):
+    """Quiet parts by this much, loud parts by less: rounded off at the top, so it never crackles."""
+    if by <= 1:
+        return (sound * by).astype(np.int16)
+    x = sound / 32768 * by
+    knee = 0.6
+    over = np.abs(x) > knee
+    x[over] = np.sign(x[over]) * (knee + (0.98 - knee) * np.tanh((np.abs(x[over]) - knee) / (0.98 - knee)))
+    return (x * 32767).astype(np.int16)
 
 
 def soft_edges(sound, fade=96):
@@ -406,6 +446,14 @@ def phrases():
     return sorted({p for label, more in C.ALSO_SAY.items() for p in (label.lower(), *more)})
 
 
+UNCLEAR = "?"                                      # something was said, but not a command, or not clearly
+
+
+def calls_for_help(phrase):
+    """Any of the phrases that shouldn't be missed. A false alarm only asks a question."""
+    return any(phrase in (label.lower(), *C.ALSO_SAY[label]) for label in ("I need help", "My chest hurts", "I'm dizzy"))
+
+
 class Commands(_Ears):
     """Hears a short list of commands and nothing else. A command only counts when it's the whole of what
     was said: "skip" works, "we could skip lunch" doesn't."""
@@ -430,18 +478,20 @@ class Commands(_Ears):
 
     def hear(self, sound):
         """Feed it 16 kHz mono 16-bit sound. Returns the command that just ended, or None."""
+        self.unclear = False
         with self.lock:
             if not self.recogniser.AcceptWaveform(bytes(sound)):
                 return None
             out = json.loads(self.recogniser.Result())
         sure = min((w["conf"] for w in out.get("result", [])), default=0)
-        return out["text"] if out["text"] in self.known and sure >= C.COMMAND_CONFIDENCE else None
+        self.unclear = bool(out["text"])
+        return out["text"] if out["text"] in self.known and sure >= (C.HELP_CONFIDENCE if calls_for_help(out["text"]) else C.COMMAND_CONFIDENCE) else None
 
     def _run(self):
         while True:
             phrase = self.hear(self.audio.get())
-            if phrase:
-                self.found.put(phrase)
+            if phrase or self.unclear:
+                self.found.put(phrase or UNCLEAR)
 
     def take(self):
         """Commands heard since the last call."""

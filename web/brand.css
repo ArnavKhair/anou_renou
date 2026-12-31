@@ -11,14 +11,9 @@
   --font: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Zen Kaku Gothic New", "Noto Sans JP", system-ui, sans-serif;
 }
 
-/* The windows' colour says what's happening, from across the room.
-   glass: a window over the camera, the same as bg but a tenth see-through. ink and soft: words. line: tracks and
-   rules. panel: behind the coach. sign: teal. */
-/* listen: idle, uncover, setup, learn, place, ask, results, cover */
-body[data-scene], :root { --bg: #f6f5f5; --glass: #f6f5f5e6; --ink: #3f3734; --soft: #564c47; --line: #c7bdb6; --panel: #ddd5cf; --sign: #2d727e; }
-/* go */
-:is(body, :root):is([data-scene=ready], [data-scene=go], [data-scene=done]) { --bg: #3f3734; --glass: #3f3734e6; --ink: #ffffff; --soft: #ddd5cf; --line: #837871; --panel: #564c47; --sign: #70d3e4; }
-/* rest */
-:is(body, :root)[data-scene=rest] { --bg: #ddd5cf; --glass: #ddd5cfe6; --ink: #3f3734; --soft: #564c47; --line: #b0a59e; --panel: #f4ede8; --sign: #2d727e; }
-/* paused */
-:is(body, :root)[data-scene=paused] { --bg: #564c47; --glass: #564c47e6; --ink: #ffffff; --soft: #f4ede8; --line: #998e87; --panel: #6c625b; --sign: #70d3e4; }
+/* The windows' colour says which of two things to do, from across the room: light = listen or rest, dark = move.
+   glass: a window over the camera, the same as bg but a tenth see-through. ink and soft: words. line: rules.
+   track: the part of a dial that isn't full yet. panel: behind the coach. sign: teal. */
+body[data-scene], :root { --bg: #f6f5f5; --glass: #f6f5f5e6; --ink: #3f3734; --soft: #564c47; --line: #c7bdb6; --track: #998e87; --panel: #f4ede8; --sign: #2d727e; }
+/* move */
+body[data-look=dark] { --bg: #3f3734; --glass: #3f3734e6; --ink: #ffffff; --soft: #ddd5cf; --line: #837871; --track: #998e87; --panel: #564c47; --sign: #70d3e4; }

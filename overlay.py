@@ -223,6 +223,10 @@ def draw_session(frame, session):
     """The right screen for wherever the session is."""
     step = session.step
     if session.paused:
+        if session.paused == "check":
+            return message(L.ALL_RIGHT, "Press the button if you are. Press M if you need help.", camera_on=True)
+        if session.paused == "help":
+            return message("Help", " ".join(session.help_now), camera_on=True)
         if session.paused == "helper":
             return message("Paused", L.TROUBLE[session.trouble], camera_on=True)
         if session.paused == "covered":
@@ -231,7 +235,7 @@ def draw_session(frame, session):
                        camera_on=not frame.covered)
     if step.name == "idle":
         return message("Hello", session.idle_text, camera_on=not frame.covered, foot=session.idle_foot)
-    if step.name in ("uncover", "cover"):
+    if step.name in ("where", "uncover", "cover"):
         return message(step.title, step.hud.caption, camera_on=not frame.covered)
     if step.name == "results":
         return results(session.rows)

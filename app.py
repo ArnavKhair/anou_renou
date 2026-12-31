@@ -4,6 +4,7 @@
     python app.py --sim --sim-helper                 ...with a helper who gets in the way once, and helps once
     python app.py --participant P01                  the real thing, small space
     python app.py --participant P01 --checkup        the full set of tests, every few weeks, instead of an everyday session
+    python app.py --participant P01 --setup          find a good place for Renou first; also under "Set up" at the clock
     python app.py --participant P01 --no-chair       for testing: only what can be done standing, with no chair at all
     python app.py --participant P01 --tv             with a TV plugged in: the TV shows Renou, the Mac shows its buttons
     python app.py --participant P01 --space large    with a 3 m walk, side on
@@ -18,6 +19,8 @@ import argparse
 import json
 import secrets
 import time
+from collections import deque
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -25,14 +28,24 @@ import numpy as np
 import config as C
 import exercises
 import lines as L
+import onboarding
+import pose as P
 import results as R
+import send
 from calibrate import Calibration, FaceCalibration, Meet, SitCalibration, StandCalibration
 from exercises.base import Step
 from follow import Follow, HandUp, touching
 from pose import Frame
+from programme import Programme
 from screen import commands
 
 SPACE, SKIP, END, WAKE, FOOT, MORE, HELPED = "space", "skip", "end", "wake", "foot", "more", "helped"
+HELP, CHAIR, FREE = "help", "chair", "free"        # "I need help", "With my chair" and "Without it", said halfway through
+REPEAT, DIZZY = "repeat", "dizzy"                  # "Say that again" and "I'm dizzy", also only said
+CHEST, HURTS, BREATH = "chest", "hurts", "breath"  # "My chest hurts" gets help at once; "it hurts" ends that exercise; "I'm out of breath" gets a rest
+STOP, UNCLEAR = "pause", "unclear"                 # "Stop" where the big button isn't Pause; something that wasn't understood
+NEXT = "next"                                      # "Start next session": in the prototype's window, not on Renou
+BUTTONS = (SPACE, SKIP, MORE, END)
 
 
 # ---- Steps around the exercises -------------------------------------------
@@ -44,12 +57,14 @@ class Idle(Step):
 
 
 class Who(Step):
-    """Is someone there to help? It has to be answered: it changes what's asked, and how."""
-    name, title = "who", "Is someone with you today?"
+    """Is someone there to help? The big button is yes in every question. It has to be answered: it changes what's asked, and how."""
+    name, title = "who", "Are you on your own today?"
     ask, again, yes, no = L.WHO, L.WHO_AGAIN, L.WHO_ALONE, L.WHO_HELPER      # yes = the big button
 
     def __init__(self, cal):
         super().__init__(cal)
+        if self.name == "who" and cal.back:
+            self.ask = L.WHO_BACK
         self.hud.caption = L.split(self.ask)[-1]
         self.first = None              # the answer: True = the big button
         self.asked = self.t0 = None
@@ -63,6 +78,8 @@ class Who(Step):
             self.first = key == SPACE
             self.answer(self.first)
             self.say(L.pick(self.yes, self.cal.alone, chair=self.cal.chair) if self.first else self.no)
+            if self.name == "who" and self.first and not self.cal.practice:
+                self.say(L.CHECKUP_ALONE)
             self.phase = "answered"
 
     def update(self, frame, speaking):
@@ -88,20 +105,96 @@ class Support(Who):
     name, title = "support", "Hold on to your chair today?"
     ask, again, yes, no = L.SUPPORT, L.SUPPORT_AGAIN, L.SUPPORT_YES, L.SUPPORT_NO
 
+    def __init__(self, cal):
+        self.ask = L.SUPPORT_WOBBLY if cal.wobbly else L.SUPPORT_GENTLE if cal.gentle else L.SUPPORT
+        super().__init__(cal)
+
     def answer(self, first):
         self.cal.hold = first
+
+
+class Doctor(Who):
+    """Last time ended with "tell your doctor before we do this again". Renou can't check, but it doesn't forget either."""
+    name, title = "doctor", "Have you told your doctor?"
+    again, yes, no = L.DOCTOR_AGAIN, L.DOCTOR_YES, L.DOCTOR_NO
+
+    def __init__(self, cal):
+        self.ask = L.DOCTOR_ASK[cal.told]
+        super().__init__(cal)
+
+    def answer(self, first):
+        if self.cal.told == "health":              # so the chair is recommended
+            self.cal.gentle = True
+        else:
+            self.cal.wobbly = True
+        self.gave_up = not first       # back to the clock
+
+
+class Seated(Who):
+    """They haven't stood up in set-up, however often they were asked. Then it's not a day for standing."""
+    name, title = "seated", "Is standing hard today?"
+    ask, again, yes, no = L.SEATED, L.SEATED_AGAIN, L.SEATED_YES, L.SEATED_NO
+
+    def answer(self, first):
+        self.cal.stay_seated = first
+        self.cal.hard = 0
+
+    def update(self, frame, speaking):
+        """Getting up is an answer too."""
+        kp = frame.kp if P.upper_seen(frame.kp) else None
+        up = kp is not None and self.cal.sit_y - P.hip(kp)[1] >= C.STAND_MIN_RISE * P.torso_length(kp)
+        self.up_since = (getattr(self, "up_since", None) or frame.t) if up else None
+        if up and self.phase == "running" and frame.t - self.up_since >= C.CAL_STILL_S:
+            self.first = False
+            self.answer(False)
+            self.done = True
+        else:
+            super().update(frame, speaking)
+
+
+class Health(Who):
+    """One question about their health, while setting up and never in a session. Yes is the big button here too, and the careful
+    answer. What they say isn't kept: only whether to see a doctor first, and whether they'll want their chair."""
+    title = "Your health"
+    number = 0
+
+    def __init__(self, cal):
+        self.ask = f"{L.HEALTH_WHY} {L.HEALTH[self.number]}" if not self.number else L.HEALTH[self.number]
+        self.again = f"{L.HEALTH[self.number]} {L.HEALTH_AGAIN}"
+        super().__init__(cal)
+
+    def on_key(self, key, t):
+        if self.phase != "running" or key not in (SPACE, MORE) or t - self.t0 <= 0.7:
+            return
+        self.first = key == SPACE
+        if self.number < len(L.HEALTH) - 1:
+            self.cal.ask_doctor |= self.first
+        else:
+            self.cal.frame = self.first
+            for line in [L.HEALTH_FRAME] * self.first + [L.HEALTH_ASK if self.cal.ask_doctor else L.HEALTH_OK]:
+                self.say(line)
+        self.phase = "answered"
+
+
+HEALTH = [type(f"Health{i + 1}", (Health,), {"name": f"health{i + 1}", "number": i}) for i in range(len(L.HEALTH))]
 
 
 class _Shutter(Step):
     """Ask, wait until the camera is covered or uncovered, then move on."""
     want_covered = False
-    ask = ""
+    ask = again = ""
     thanks = ""
+    gave_up = False
 
     def __init__(self, cal):
         super().__init__(cal)
         self.hud.caption = self.ask
         self.since = self.asked = None
+        self.times = 0                 # asked twice at most: after that it's nagging
+
+    def leave_it(self):
+        """They'd rather not, or they've gone."""
+        self.done = True
 
     def update(self, frame, speaking):
         if self.phase == "outro":
@@ -115,39 +208,66 @@ class _Shutter(Step):
                 return
         else:
             self.since = None
-        if self.asked is None or (not speaking and frame.t - self.asked > C.REPROMPT_S):
-            self.say(self.ask)
+        if self.asked is None or not speaking and frame.t - self.asked > C.REPROMPT_S * (1 + self.times):
+            self.times += 1
+            self.asked = frame.t
+            line = self.ask if self.times == 1 else self.again
+            self.say(line) if self.times <= 2 and line else self.leave_it()
+        elif speaking:
             self.asked = frame.t
 
 
 class Uncover(_Shutter):
     name, title = "uncover", "Uncover the camera"
-    ask = L.UNCOVER
+    ask, again = L.UNCOVER, L.UNCOVER_AGAIN
     thanks = L.UNCOVERED
+
+    def __init__(self, cal):
+        self.ask = L.UNCOVER_NEW if cal.new else L.UNCOVER
+        super().__init__(cal)
+
+    def leave_it(self):
+        self.say(L.ANOTHER_DAY)
+        self.phase, self.gave_up = "outro", True
 
 
 class Cover(_Shutter):
     name, title, want_covered = "cover", "Cover the camera", True
-    ask = L.COVER
+    ask = again = L.COVER
     thanks = L.COVERED
+
+    def __init__(self, cal):
+        if cal.unwell:
+            self.ask, self.again, self.thanks = L.COVER_LATER, "", L.COVERED_LATER
+        elif cal.fitting:
+            self.ask = self.again = L.COVER_SETUP
+            self.thanks = L.COVERED_SETUP
+        super().__init__(cal)
+
+
+def coming_up(cls, cal):
+    """What's next, and if there's more or less of it than last time."""
+    return L.coming_up(cls.name, cal.changes.get(cls.name + ":held" * (cal.hold and getattr(cls, "can_hold", False))))
 
 
 class Rest(Step):
     """A breather before the next exercise. Moves on by itself; the button moves on sooner."""
     name, title = "rest", "Rest"
 
-    def __init__(self, cal, upcoming, seconds):
+    def __init__(self, cal, upcoming, seconds, also=""):
         super().__init__(cal)
+        self.also = also               # something to say first, once
         self.upcoming, self.seconds, self.t0 = upcoming, seconds, None
         self.hud.caption = f"Next: {upcoming.title}"
 
     def on_key(self, key, t):
         if key == MORE:
-            self.seconds += C.REST_S
+            self.seconds += C.MORE_REST_S
+            self.say(L.MORE_REST)
 
     def update(self, frame, speaking):
         if self.t0 is None:
-            self.say(L.NEXT[self.upcoming.name])
+            self.say(f"{self.also} {coming_up(self.upcoming, self.cal)}".strip())
             self.phase, self.t0 = "running", frame.t
         left = self.seconds - (frame.t - self.t0)
         self.hud.big = str(max(int(np.ceil(left)), 0))
@@ -156,13 +276,26 @@ class Rest(Step):
 
 
 class Results(Step):
+    """How it went, one thing to practise and when to do it again. Sending is up to them, from their own phone."""
     name, title = "results", "Results"
+    summary = None                     # the session fills these in
+    square = None
+    sending = False
+
+    def on_key(self, key, t):
+        if key == MORE and self.square and self.phase == "running":
+            self.sending = not self.sending
+            self.t0 = t
+            if self.sending:
+                self.say(L.SEND)
 
     def update(self, frame, speaking):
         if self.phase == "intro":
-            self.say(L.RESULTS)
+            self.say(R.spoken(self.summary))
             self.phase, self.t0 = "running", frame.t
-        elif frame.t - self.t0 > C.RESULTS_SHOW_S and not speaking:
+        elif speaking:
+            self.t0 = frame.t
+        elif frame.t - self.t0 > (C.SEND_SHOW_S if self.sending else C.RESULTS_SHOW_S):
             self.done = True
 
 
@@ -172,10 +305,21 @@ class Session:
     It knows nothing about cameras, speakers or windows."""
 
     def __init__(self, names=None, on_results=None, last=None, space=None, height_cm=None, rest_s=None,
-                 past=None, helper=None, on_progress=None, meet=True, program="checkup"):
+                 past=None, helper=None, on_progress=None, meet=True, program="checkup", planned=None, new=False, wobbly=False,
+                 count=None, last_day=None, unwell=None, programme=None, levels=None):
         self.helper = helper           # True or False if that's already known; None = ask
         self.program = program         # "supported", "confident", "checkup" or "no_chair"; None = ask which of the first two
         self.names, self.meet = names, meet
+        self.planned = planned         # the day they said they'd do this again
+        self._new = new                # one of their first times: it says how to stop, and how to get help
+        self.programme = programme     # which session this is, and how much of everything. None = the starting numbers, always
+        self._levels = levels or {}    # from a recording: how far up each exercise was then
+        self.health, self.frame = (programme.health, programme.frame) if programme else ("", False)
+        self.count = programme.session - 1 if programme else count             # how many times they've done this before, if that's known
+        self.last_day = last_day
+        self.unwell = unwell or ("health" if self.health == "ask" else None)           # what happened last time, if a doctor should hear about it first
+        self.plus_at = None            # plus was pressed at the clock: once more, and it's the setting up
+        self.wobbly = wobbly           # last time didn't go so steadily, so it recommends the chair
         self.rest_s = C.REST_S if rest_s is None else rest_s
         self.past = past or {}         # earlier headline numbers, for the trend on the results screen
         self.space = space or C.SPACE
@@ -191,7 +335,8 @@ class Session:
         self.idle_text = f'Say "{C.WAKE_PHRASE}" or press the button to start.'
         self.idle_foot = ""
         self.hush = False              # set when current speech should be cut off
-        self.sessions_done = 0
+        self.sessions_done = self.setups_done = 0
+        self.pressed = None            # when a button was last pressed
         self.glanced = 0.0
         self.t = 0.0
         self._reset()
@@ -222,18 +367,43 @@ class Session:
             middle = [SitCalibration, StandCalibration, *chair] if chair else []
             middle += [FaceCalibration, *front] if front else []
         # On their own there's nobody to mix them up with, so then Meet is passed over
-        return [Idle, *([Who] if self.helper is None else []), *([Support] if self.program is None else []), Uncover,
+        # The cover first: they're still standing beside Renou
+        return [Idle, Uncover, *([Who] if self.helper is None else []), *([Support] if self.program is None else []),
                 *([Meet] if self.meet and self.helper is not False else []), *middle, Results, Cover]
 
     def _reset(self):
         # Until they've said, the plan is for holding on
         self.plan = self._plan(self.program or "supported")
         self.cal = Calibration(height_cm=self.height_cm, alone=self.helper is False, hold=self.program == "supported",
-                               chair=self.program != "no_chair")
+                               chair=self.program != "no_chair", practice=self.program != "checkup",
+                               wobbly=self.wobbly, gentle=self.frame, frame=self.frame,
+                               levels=dict(self.programme.levels if self.programme else self._levels),
+                               changes=dict(self.programme.changes) if self.programme else {}, new=self.new, told=self.unwell or "",
+                               back=self.away)
         self.id = secrets.token_hex(4)             # so that everything saved from one session stays together
         self.results = {}
+        self.events = []               # what happened that matters more than any number: see `lines.EVENTS`
+        self.scares = 0                # stumbles, and things that hurt. After the second it's enough for today
+        self.leave = ""                # "stumble" or "pain": this exercise isn't gone back to
+        self.avoid = set()             # ...and it isn't homework either
+        self.was_down = False          # lower than a chair for a while. Whether that was a fall is asked once they're up
+        self.dropped = None            # when they suddenly got lower
+        self.breath_at = None          # out of breath: when to ask if it's coming back
+        self.letting_go = False        # asked whether to go on without the chair
+        self.greeted = False           # told what's good to know the first times
+        self.warned = False            # told when to stop, before the first exercise
         self.rows, self.trends = [], []
-        self.paused = None             # None, "key", "covered" or "helper"
+        self.paused = None             # None, "key", "covered", "helper", or after a scare "check" and "help"
+        self.watch = deque()           # how high their shoulders were in the last moments, for noticing a sudden drop
+        self.low_since = self.gone_since = self.ended_at = self.floor_since = None
+        self.body = None               # what was last seen of them, also in a rest or a pause
+        self.check = {}                # "are you all right?": when it was asked, and what the question is now
+        self.recheck = None            # when to ask again, if they said yes but weren't up
+        self.paused_at = self.reminded = None
+        self.finishing = False         # asked whether to finish for today
+        self.unclear = [None, 0]       # which question it didn't catch the answer to, and how often
+        self.heard = []                # the last thing said, in case they didn't catch it
+        self.suggested = False         # the chair was offered for the rest of the session
         self.follow = Follow()
         self.hand = HandUp()           # lifted again when Renou has lost track of who's who
         self.assisted = {}             # {exercise: "seen" or "said"}: who noticed that the helper gave a hand, Renou or someone with the key
@@ -244,15 +414,58 @@ class Session:
         self._covered_since = self._uncovered_since = None
         self._enter(0)
 
-    def _enter(self, i, rest_first=False):
+    @property
+    def away(self):
+        """It's been weeks."""
+        return self.last_day is not None and (date.today() - self.last_day).days >= C.AWAY_DAYS
+
+    @property
+    def can_go_on(self):
+        """Whether "Start next session" does something: this one has been done, and it's over."""
+        return self.programme is not None and self.programme.did and not self.cal.fitting and isinstance(self.step, (Idle, Results, Cover))
+
+    def _next_session(self):
+        """Only ever because someone asked for it. It begins straight away."""
+        self.programme.next(away=self.away)
+        self.last, self.past, self.count = self.programme.last(), self.programme.past(), self.programme.session - 1
+        self._begin()
+
+    def _begin(self):
+        self.hush = True
+        self._reset()                  # it may have been on the clock for weeks
+        if self.unwell:
+            self.plan.insert(1, Doctor)
+        self._enter(1)
+
+    def minutes(self, program):
+        """About how long it takes with today's numbers."""
+        held = program == "supported"
+        more = 0.0
+        for name in set(C.SESSIONS[program]) & set(C.GOALS):
+            extra = self.cal.goal(name, held and exercises.ALL[name].can_hold) - C.GOALS[name][0]
+            more += extra if name == "short_march" else extra * C.REP_TAKES_S
+        return C.MINUTES[program] + round(more / 60)
+
+    def begin_setup(self):
+        """Finding a place for Renou. Only ever when it's asked for."""
+        self._reset()
+        self.cal.alone = self.cal.fitting = True             # one person is enough, and only one is looked for
+        self.plan = [Idle, onboarding.Place, Uncover, *onboarding.STEPS[1:], *HEALTH, Cover]
+        self._enter(1)
+
+    def _enter(self, i, rest_first=False, also=""):
         """Starts step i, or the rest before it."""
         if self.plan[i] is Meet and self.cal.alone:
             i += 1
+        self.unclear = [None, 0]
         self.i = i
         self._trouble_since = self._touch_since = None
+        self.leave, self.breath_at, self.letting_go = "", None, False
+        self._watch_afresh()
         cls = self.plan[i]
         if rest_first:
-            self.step, self.entered = Rest(self.cal, cls, self.rest_s), self.t
+            sit = "" if also else L.SIT_FOR_IT if self.cal.chair else L.BREATHER
+            self.step, self.entered = Rest(self.cal, cls, self.rest_s, also or sit), self.t
             return
         at_chair = "front" if self.space == "small" else "side"
         if cls in (SitCalibration, StandCalibration, FaceCalibration):
@@ -264,15 +477,59 @@ class Session:
             self.step.assisted = cls.name in self.assisted if cls.name in exercises.ALL else False     # helped the first time round still counts
         self.entered = self.t
         if isinstance(self.step, Results):
-            self.rows = R.rows(self.results, self.last)
+            for name, r in self.results.items():
+                if R.lower_twice(name, r, self.past) and not self.cal.back:
+                    r["discuss"] = True
+            if any(self.results.values()):
+                if self.programme is None:
+                    self.count = None if self.count is None else self.count + 1
+                self.last_day = date.today()
+            self._sum_up()
+            if self.program not in ("checkup", "no_chair") and any(self.results.values()):
+                self.planned = datetime.now().date() + timedelta(days=C.NEXT_DAYS)
+            if self.over:
+                self.planned = None    # not before they've seen a doctor
+            self.wobbly = R.unsteady(self.results, self.events)
             self.trends = [R.trend(name, r, self.past) for name, r in self.results.items()]
             if self.on_results and any(self.results.values()):
                 self.on_results(self.results)
+            if self.on_results and any(self.results.values()) and self.programme is None:      # with one, they count once the next begins
                 self.last = R.remember(self.last, self.results)
                 for name, r in self.results.items():
                     value = r.get(R.HEADLINE.get(name)) if r else None
                     if value is not None:
                         self.past.setdefault(name, {}).setdefault(R.kind(r), []).append(value)
+
+    def _sum_up(self):
+        self.rows = R.rows(self.results, self.last)
+        self.step.summary = R.summary(self.results, self.last, sum(c.name in exercises.ALL for c in self.plan),
+                                      checkup=self.program == "checkup", events=self.events, avoid=self.avoid,
+                                      away=self.cal.back, count=self.programme.session if self.programme else self.count)
+        if any(self.results.values()) or self.step.summary["event"]:
+            self.step.square = send.square(send.message(self.step.summary, self.rows, events=self.events, day=L.my_day(
+                self.program == "checkup", self.cal.hold, self.cal.alone, self.cal.stay_seated)))
+
+    def _note(self, event):
+        """Something happened. It's in the results from now on, whatever else they did."""
+        if event not in self.events:
+            self.events.append(event)
+        if event in L.SERIOUS:
+            self.unwell, self.cal.unwell = event, True               # also the next time
+        if event in ("stumble", "pain") and self.step.name in exercises.ALL:
+            self.avoid.add(self.step.name)
+        if isinstance(self.step, Results) and self.step.summary:
+            self._sum_up()
+            self.planned = None if self.over else self.planned
+        self._progress()
+
+    @property
+    def over(self):
+        """Enough for today, however they feel about it."""
+        return self.scares >= 2 or any(e in L.SERIOUS for e in self.events)
+
+    @property
+    def new(self):
+        return self._new if self.count is None else self.count < 3
 
     def step_age(self, t):
         return t - self.entered
@@ -280,31 +537,355 @@ class Session:
     @property
     def in_exercise(self):
         """Calibration, an exercise or a rest: the parts that can be paused or finished early."""
-        return not isinstance(self.step, (Idle, Who, _Shutter, Results))
+        return not isinstance(self.step, (Idle, Who, _Shutter, Results, onboarding.Place))
 
     @property
     def needs_body(self):
         """Whether to look for the person's body in the picture. Not in a rest: nothing is measured, and it's a lot of
         work. Without the camera picture the body is all there is to see, so then it stays."""
         resting = isinstance(self.step, Rest) and C.FEED_MODE == "video"
-        return self.in_exercise and self.paused in (None, "helper") and not resting
+        return self.in_exercise and self.paused in (None, "helper", "check", "help") and not resting
 
     def glance_due(self, t):
-        """With a helper, a quick look now and then during a rest, so as not to lose track of who's who."""
-        return (isinstance(self.step, Rest) and not self.paused and self.follow.locked and self.follow.people > 1
-                and t - self.glanced >= C.GLANCE_S)
+        """A quick look now and then during a rest or a pause: nobody should be lying on the floor, and with a helper it
+        mustn't lose track of who's who."""
+        return self._glancing and self.paused != "covered" and t - self.glanced >= C.GLANCE_S
+
+    @property
+    def _glancing(self):
+        return isinstance(self.step, Rest) and not self.paused or self.paused == "key"
 
     @property
     def can_skip(self):
         """Not during set-up: nothing can be measured without it, so one press would lose the exercises."""
         return self.in_exercise and self.step.name not in ("meet", "sit", "stand", "face")
 
+    def _progress(self):
+        if self.programme:
+            self.programme.note(self.id, self.results, self.events, self.avoid, self.cal.hold, practice=self.program != "checkup")
+        if self.on_progress:
+            self.on_progress(self.results)
+
     def _keep_result(self):
         if self.step.name in exercises.ALL:
-            self.results[self.step.name] = self.step.result
+            r = self.results[self.step.name] = self.step.so_far()
+            if r and not self.step.complete:
+                r["unfinished"] = True
             self._note_help(self.step.name)
-            if self.on_progress and any(self.results.values()):
-                self.on_progress(self.results)
+            if any(self.results.values()) or self.events:
+                self._progress()
+
+    # ---- are they all right?
+    def _watch_afresh(self):
+        self.watch.clear()
+        self.low_since = self.gone_since = self.ended_at = self.floor_since = self.dropped = None
+
+    def _level(self):
+        """How high their hips are: 1 = standing, 0 = sitting, well below 0 = on the floor. None = it can't tell."""
+        kp = self.body
+        if not P.upper_seen(kp) or self.cal.front_stand_y is None and self.cal.stand_y is None:
+            return None
+        if self.cal.stand_y is not None and (self.space == "small" or getattr(self.step, "uses", "") == "chair"):
+            return self.cal.rise(kp)
+        if self.cal.front_stand_y is None:
+            return None
+        return 1 - (P.hip(kp)[1] - self.cal.front_stand_y) / (C.SEAT_BELOW * self.cal.front_torso)
+
+    def _on_the_floor(self, t):
+        """Lower than any chair, for a few seconds. Looked for all the time: exercising, resting, listening or paused."""
+        if self.body is None:
+            return False               # not looked at just now, or out of the picture
+        level = self._level()
+        if level is None or level > C.ON_THE_FLOOR:
+            self.floor_since = None
+            return False
+        self.floor_since = t if self.floor_since is None else self.floor_since
+        return t - self.floor_since >= C.LOW_S
+
+    def _watch_over(self, frame):
+        """On the floor, at any time. In something done standing also a sudden drop, or going out of sight. A stumble may end
+        the exercise by itself, so it goes on looking for a moment after one that wasn't finished. Sitting down slowly is
+        having a rest, and nothing to be alarmed about."""
+        step, t = self.step, frame.t
+        if frame.trouble or frame.covered:
+            self._watch_afresh()
+            return
+        if self._on_the_floor(t) or getattr(step, "nagged", 0) > C.NAGGED:
+            self._ask_if_all_right(t, "down" if self.floor_since is not None and t - self.floor_since >= C.LOW_S else "")
+            return
+        if self.dropped is not None:
+            self._where_did_they_go(t)
+            return
+        if step.name not in exercises.ALL or step.phase not in ("running", "ask", "answered", "outro"):
+            self.watch.clear()
+            self.low_since = self.gone_since = self.ended_at = None
+            return
+        if step.phase != "running":
+            self.ended_at = t if self.ended_at is None else self.ended_at
+            if step.complete or t - self.ended_at > C.CHECK_AFTER_S:
+                return
+        else:
+            self.ended_at = None
+        kp = frame.kp if P.upper_seen(frame.kp) else None
+        if kp is None:
+            self.gone_since = t if self.gone_since is None else self.gone_since
+            if t - self.gone_since >= C.GONE_S and not step.may_leave:
+                self._ask_if_all_right(t)
+            return
+        self.gone_since = None
+        if not step.upright:           # sitting down is what it's about
+            return
+        y = float((P.hip(kp) if step.leans else P.shoulder(kp))[1]) / self.cal.front_torso
+        self.watch.append((t, y))
+        while t - self.watch[0][0] > C.SUDDEN_S:
+            self.watch.popleft()
+        # Twice running, so that one bad picture isn't a scare
+        if len(self.watch) > 2 and min(self.watch[-1][1], self.watch[-2][1]) - min(v for _, v in self.watch) >= C.SUDDEN_DROP:
+            self.dropped = t           # it may only be someone sitting down
+            self.levels = []
+            return
+        level = self._level()
+        self.low_since = (t if self.low_since is None else self.low_since) if level is not None and level < C.SEATED else None
+        if self.low_since is not None and t - self.low_since >= C.LOW_S and step.phase == "running":
+            self._sat_down()
+
+    def _sat_down(self):
+        self._pause("key")
+        self._watch_afresh()
+        self.say.append(L.SAT_DOWN)
+
+    def _where_did_they_go(self, t):
+        """A moment after a sudden drop. On their chair, and still: they're having a rest. On the floor, or up again after
+        a stumble, or out of sight: ask."""
+        level = self._level()
+        self.levels.append((t, level))
+        if t - self.dropped < C.SETTLE_S:
+            return
+        late = [v for at, v in self.levels if at > t - C.SETTLE_S / 3]
+        if None not in late and max(late) - min(late) < C.SAT_STILL and C.ON_THE_FLOOR < level < C.SEATED:
+            self._sat_down()
+        else:
+            self._ask_if_all_right(t, "down" if level is not None and level <= C.ON_THE_FLOOR else "stumble")
+
+    def _ask_if_all_right(self, t, why="", line=L.ALL_RIGHT, kind="ok"):
+        """`why`: what was seen or said. "" is nothing in particular, such as out of the picture, and that isn't an event."""
+        if why == "down":              # a fall, or a shoelace? That's asked once they're up
+            self.was_down = True
+        elif why:
+            self._note(why)
+        self.scares += why in ("stumble", "pain")
+        if why in ("stumble", "pain") and self.step.name in exercises.ALL:
+            self.leave = self.leave or why
+        self._pause("check")
+        self._watch_afresh()
+        self.step.nagged = 0
+        self.check = {"since": t, "asked": t, "why": why, "kind": kind, "tip": " ".join(L.split(line)[:-1]) if why in ("dizzy", "pain") else ""}
+        self.say.append(line)
+
+    def _wait_for_word(self, frame, speaking):
+        """No answer isn't a yes. It asks once more, and then only lets it be if they're plainly standing there, or sitting
+        on their chair, and nothing was wrong before."""
+        t = frame.t
+        if speaking:
+            self.check["asked"] = t
+        quiet, level = t - self.check["asked"], self._level()
+        if self.paused == "help":
+            # They'd only gone out of the picture, and there they are
+            back = self.check["gone"] and level is not None and level > C.SEATED
+            self.check["back"] = (self.check.get("back") or t) if back else None
+            if back and t - self.check["back"] >= C.BACK_S:
+                self._ask_if_all_right(t, line=L.THERE_YOU_ARE)
+            elif quiet >= C.HELP_AGAIN_S and self.check["times"] < C.HELP_TIMES:
+                self._what_to_do()
+                self.check["asked"] = t
+        elif t - self.check["since"] >= C.CHECK_GIVE_UP_S and not speaking and self.check["kind"] == "fell":
+            self._fell(True)           # no answer to that isn't a no
+        elif t - self.check["since"] >= C.CHECK_GIVE_UP_S and not speaking:
+            # Someone who has just said they feel unwell may be standing there and still not be able to answer
+            if level is not None and level > -C.SEATED and self.check["why"] in ("", "stumble") and self.check["kind"] == "ok" and not self.over:
+                self._pause("key")
+                self.say.append(L.ALL_RIGHT_QUIET)
+            else:
+                self._get_help(t)
+        elif quiet >= C.CHECK_AGAIN_S:
+            self.say.append({"ok": L.ALL_RIGHT_AGAIN, "fell": L.DID_FALL_AGAIN, "breath": L.BREATH_AGAIN}[self.check["kind"]])
+            self.check["asked"] = t
+
+    def _fell(self, yes):
+        """They're up again, and this is what it was."""
+        self.was_down = False
+        if yes:
+            self._note("fall")
+            self._stop_here()
+        else:
+            self._pause("key")
+            self.say.append(L.ALL_RIGHT_YES)
+
+    def _out_of_breath(self, t):
+        """What marching is for. It isn't an emergency, unless it doesn't pass."""
+        if self.step.phase == "ask" and self.step.choices[1] == "That's enough" and not self.paused:
+            self.step.on_key(SKIP, t)  # "if you can still talk easily, would you like another minute?"
+        elif self.in_exercise:
+            self._pause("key")
+            self.say.append(L.BREATH)
+            self.breath_at = t + C.BREATH_S
+        else:
+            self.say.append(L.split(L.BREATH)[0])
+
+    def _unwell(self, t, why):
+        """"I'm dizzy", or something hurts: sit down first, and then whether that's enough."""
+        self._ask_if_all_right(t, why, L.HURTS_TOO if why == "pain" and self.step.name in exercises.ALL else L.DIZZY)
+
+    def _hurts(self, t):
+        """Then that's the end of this exercise. Twice in one day is the end of the day."""
+        if self.step.name in exercises.ALL and not self.paused:
+            self._note("pain")
+            self.scares += 1
+            if self.over:
+                self._stop_here()
+            else:
+                self.hush = True
+                self.say.append(L.HURTS)
+                self._next()
+        else:
+            self._unwell(t, "pain")
+
+    def _stop_here(self):
+        """That's it for today: what was done is kept, and the results say why first."""
+        self.hush = True
+        self.paused = None
+        self.say.append(L.STOP_HERE)
+        if not isinstance(self.step, (Results, Cover)):
+            self._end_early()
+
+    def _leave_it(self):
+        """After a stumble: what they did counts, and it goes on with a chair to hold, if they didn't have one."""
+        self.paused = None
+        if self.leave == "stumble" and self.program is None and self.names is None and not self.cal.hold:
+            self._switch(True, L.WOBBLED)
+        else:
+            self._next()
+
+    def _ask_to_finish(self):
+        """Its mark says stop, which can mean "stop this" as well as "that's it for today", and there's no way back from that."""
+        self._pause("key")
+        self.finishing = True
+        self.say.append(L.FINISH_ASK)
+
+    def _not_caught(self, frame):
+        """They said something while Renou was waiting for an answer, and it wasn't one it knows."""
+        asking = self.step.name if isinstance(self.step, Who) and self.step.phase == "running" else self.paused if self.paused == "check" \
+            else self.step.name + str(self.step.since) if self.step.phase == "ask" else "finish" if self.finishing else None
+        if asking is None:
+            return
+        self.unclear = [asking, self.unclear[1] + 1 if self.unclear[0] == asking else 1]
+        if self.unclear[1] <= C.UNCLEAR_TIMES:
+            self.say.append(L.UNCLEAR)
+
+    def _get_help(self, t, chest=False):
+        why = self.check.get("why", "") if self.paused == "check" else ""
+        # Nothing was said, and there was nobody to be seen
+        gone = self.paused == "check" and not why and self._level() is None and t - self.check["since"] >= C.CHECK_GIVE_UP_S
+        if why == "down":
+            self._note("fall")
+        self._pause("help")
+        self.check = {"since": t, "asked": t, "why": "chest" if chest else why, "kind": "ok", "gone": gone, "times": 0}
+        if chest:
+            self._note("chest")
+        self._what_to_do()
+
+    def _what_to_do(self):
+        """Someone still on their feet should sit down first. On the floor, or where it can't tell, they stay put."""
+        level = self._level()
+        self.check["times"] += 1
+        self.check["how"] = "chest" if self.check["why"] == "chest" else "up" if level is not None and level > C.SEATED else "down"
+        self.say.append(L.pick(L.HELPS[self.check["how"]], self.cal.alone))
+
+    @property
+    def help_now(self):
+        """What the TV says to do."""
+        return L.HELPS_NOW[self.check.get("how", "down")][L.ALONE if self.cal.alone else L.HELPER]
+
+    def _all_right(self):
+        """They say so. If they aren't up, it's believed, but not for ever. Otherwise it waits until they're ready."""
+        self.hush = True
+        level = self._level()
+        if self.in_exercise:
+            self._pause("key")
+        else:
+            self.paused = None
+        # Out of sight counts as down, unless they've only said they feel unwell: then it's the end of the session anyway
+        unseen = level is None and (not self.over or self.was_down)
+        if self.in_exercise and (self.cal.torso or self.cal.front_torso) and (unseen or level is not None and level < -C.SEATED):
+            self.recheck = self.t + C.RECHECK_S
+            self.say.append(L.STILL_DOWN)
+        elif self.over:
+            self._stop_here()
+        elif self.was_down:
+            self._ask_if_all_right(self.t, line=L.DID_FALL, kind="fell")
+        else:
+            self.say.append(L.AFTER_HURT if self.leave == "pain" else L.AFTER_STUMBLE if self.leave and self.cal.chair else L.ALL_RIGHT_YES)
+
+    def _while_paused(self, frame, speaking):
+        """A pause can last as long as they like, but nobody's forgotten in one."""
+        t, level = frame.t, self._level()
+        if speaking:
+            return
+        if self.recheck is not None:   # they've said they're all right, and it's not asked again before then
+            if level is not None and level > -C.SEATED:
+                self.recheck = None
+                if self.over:
+                    self._stop_here()
+                elif self.was_down:
+                    self._ask_if_all_right(t, line=L.DID_FALL, kind="fell")
+            elif t >= self.recheck:
+                self.recheck = None
+                self._ask_if_all_right(t)
+            return
+        if self._on_the_floor(t):
+            self._ask_if_all_right(t, "down")
+        elif self.breath_at is not None and t >= self.breath_at:
+            self._ask_if_all_right(t, line=L.BREATH_BACK, kind="breath")
+        elif self.letting_go and t - self.paused_at >= C.LET_GO_S:
+            self._resume()
+        elif t - self.paused_at >= C.PAUSE_END_S:
+            self._end_early()
+        elif t - self.paused_at >= C.PAUSE_ASK_S and not self.reminded:
+            self.reminded = True
+            self.say.append(L.SHUT if self.paused == "covered" else L.LONG_PAUSE)
+
+    def _say_again(self):
+        """"Pardon?" While they're moving, what to do. Otherwise the whole of the last thing that was said."""
+        step = self.step
+        if step.phase == "ready":
+            return
+        moving = not self.paused and step.name in exercises.ALL and step.phase == "running" and step.hud.caption
+        lines = [step.hud.caption] if moving else [step.intro] if not self.paused and step.phase == "listen" else self.heard
+        if lines:
+            self.hush = True
+            self.say += lines
+
+    # ---- with the chair or without it, halfway
+    @property
+    def can_switch(self):
+        """They were asked at the start, so they can change their mind: resting or paused, while there's something left."""
+        return (self.program is None and self.names is None and not self.over and self.paused in (None, "key") and (isinstance(self.step, Rest) or self.paused == "key"
+                and self.step.name in exercises.ALL and self.step.phase != "outro"))
+
+    def _switch(self, hold, why=""):
+        """The other session from here on. What's done is done: nothing they've already done with or without is done again."""
+        if self.leave or self.step.result is not None and self.step.complete:                 # a full first minute, say. Half of something is done again, whole
+            self._keep_result()
+        self.cal.hold, self.paused, self.hush, self.letting_go = hold, None, True, False
+        new = self._plan("supported" if hold else "confident")
+        twins = {**C.TWINS, **{b: a for a, b in C.TWINS.items()}}
+        done = [c for c in self.plan if c.name in self.results]
+        left = [c for c in new if c.name in exercises.ALL and c.name not in self.results and twins.get(c.name) not in self.results]
+        before = [c for c in new[:new.index(Results)] if c.name not in exercises.ALL]
+        self.plan = [*before, *done, *left, Results, Cover]
+        self.say.append(why or L.SWITCH[L.HOLDING if hold else L.FREE])
+        self.suggested = True
+        self._enter(len(before) + len(done), rest_first=bool(left))
 
     # ---- the helper
     @property
@@ -332,8 +913,7 @@ class Session:
             self.step.assisted = name in self.assisted
         if self.results.get(name):                     # resting: the result is already in
             self._note_help(name)
-            if self.on_progress:
-                self.on_progress(self.results)
+            self._progress()
 
     def _watch_helper(self, frame):
         """During an exercise: pause if the helper is in the way, and notice when they give a hand."""
@@ -379,7 +959,7 @@ class Session:
         elif t - self._clear_since >= C.CLEAR_S:
             self.paused = None
             if self.step.redo():
-                self.say.append(L.AGAIN)
+                self.say.append(L.UNCOVERED if self.step.keeps_count else L.AGAIN)
             else:
                 name = self.step.name
                 self.redos[name] = self.redos.get(name, 0) + 1
@@ -395,9 +975,10 @@ class Session:
     def _who_is_who(self, frame):
         """Follows the person. If they get lost, lifting a hand again always works."""
         self.follow(frame)
-        if isinstance(self.step, Rest) and C.FEED_MODE == "video" and frame.image is not None:
+        self.body = frame.kp
+        if self._glancing and C.FEED_MODE == "video" and frame.image is not None:
             self.glanced = frame.t if frame.bodies is not None else self.glanced
-            frame.kp = frame.other = None          # only a glance: no skeletons in a rest
+            frame.kp = frame.other = None          # only a glance: no skeletons in a rest or a pause
         if self.follow.locked and frame.kp is None and frame.bodies and frame.trouble:
             found = self.hand.update(frame.t, frame.bodies)
             if found is not None:
@@ -410,35 +991,107 @@ class Session:
         if isinstance(self.step, Rest):
             self._enter(self.i)
             return
-        if self.step.go_back:
+        if self.step.go_back and self.cal.hard < C.HARD_TO_STAND:
             self._enter(self.i - 1)
+            return
+        if isinstance(self.step, Health) and self.step.gave_up:             # nobody's answering: Renou has its place, so that's done
+            self._enter(len(self.plan) - 1)
             return
         if getattr(self.step, "gave_up", False):
             self._reset()
+            return
+        if isinstance(self.step, Health):
+            if self.cal.ask_doctor or self.plan[self.i + 1] is Cover:
+                self._know(health="ask" if self.cal.ask_doctor else "ok", frame=self.cal.frame)
+            self._enter(self.i + 1)
+            return
+        if isinstance(self.step, Doctor):          # told: that's the end of it
+            self.unwell = None
+            if self.health == "ask":
+                self._know(health="told", frame=self.frame)
+            del self.plan[self.i]
+            self._enter(self.i)
+            return
+        if self.cal.hard >= C.HARD_TO_STAND and self.cal.sit_y is not None and self.space == "small" and self.step.name == "stand":
+            self.plan.insert(self.i + 1, Seated)
+            self._enter(self.i + 1)
+            return
+        if isinstance(self.step, Seated):
+            if self.cal.stay_seated:   # only what can be done sitting down
+                self.cal.hold = True
+                self.cal.store_seated()
+                self._note("seated")
+                self.plan = [*self.plan[:self.i + 1], exercises.ALL["arm_raise"], Results, Cover]
+                self._enter(self.i + 1)
+            else:
+                del self.plan[self.i]
+                self._enter(self.i - 1)
             return
         if isinstance(self.step, Support):
             self.plan = self._plan("supported" if self.cal.hold else "confident")
         self._keep_result()
         if self.i + 1 == len(self.plan):
-            self.sessions_done += 1
+            if Results in self.plan:
+                self.sessions_done += 1
+            else:
+                self.setups_done += 1
             self._reset()
             return
         tired = rest and self.rest_s > 0 and self.step.name in exercises.ALL
-        self._enter(self.i + 1, rest_first=tired and self.plan[self.i + 1] is not Results)
+        also = self._leave_out() if self.names is None else ""
+        if self.step.name == "balance" and self.program is None and self.names is None and not self.cal.hold and R.wobbly(self.results):
+            self._switch(True, L.WOBBLED)
+            return
+        if (tired and self.program is None and self.names is None and not self.cal.hold and not self.suggested
+                and getattr(self.step, "upright", False) and not self.step.complete):
+            also, self.suggested = L.SUGGEST_CHAIR, True               # once, after something that was hard to do standing
+        self._enter(self.i + 1, rest_first=tired and self.plan[self.i + 1] is not Results, also=also)
+
+    def _know(self, health, frame):
+        """What came out of the questions while setting up. It's all that's kept of them."""
+        self.health, self.frame = health, frame
+        if self.unwell in (None, "health"):
+            self.unwell = "health" if health == "ask" else None
+        if self.programme:
+            self.programme.health, self.programme.frame = health, frame
+            self.programme.save()
+
+    def _leave_out(self):
+        """In a check-up, what the one before has shown would be too much."""
+        if self.program != "checkup":
+            return ""
+        r, ahead = self.results.get(self.step.name), self.plan[self.i + 1:]
+        few = self.step.name == "chair_stand" and r and r["count"] < C.FIVE_MIN_STANDS
+        out, line = ((["five_stand"], L.LEFT_FIVE) if few else (["turn", "reach"], L.LEFT_TURN)
+                     if self.step.name == "balance" and self.cal.alone and R.wobbly(self.results) else ([], ""))
+        if not any(c.name in out for c in ahead):
+            return ""
+        self.plan = [*self.plan[:self.i + 1], *(c for c in ahead if c.name not in out)]
+        return line
 
     def _end_early(self):
         self._keep_result()
-        self.paused = None
+        self.paused, self.finishing = None, False
         self.hush = True
-        self._enter(next(i for i, s in enumerate(self.plan) if s is Results))
+        self._enter(next(i for i, s in enumerate(self.plan) if s in (Results, Cover)))
 
     def _pause(self, why):
-        self.paused = why
-        self.hush = True
+        self.paused, self.paused_at, self.reminded, self.recheck = why, self.t, False, None
+        self.finishing, self.hush = False, True
+        self.breath_at, self.letting_go = None, False
+        if why == "covered":
+            self.say.append(L.SHUT)
 
     def _resume(self):
-        self.paused = None
+        self.paused, self.finishing = None, False
         self._uncovered_since = None
+        self._watch_afresh()
+        if self.over:
+            self._stop_here()
+            return
+        if self.leave:
+            self._leave_it()
+            return
         if self.step.banked:
             self.step.redo()
             return
@@ -446,34 +1099,118 @@ class Session:
         self._enter(self.i, rest_first=isinstance(self.step, Rest))
 
     def _key(self, key, frame):
-        if isinstance(self.step, Idle):
+        if key == NEXT:
+            if self.can_go_on:
+                self._next_session()
+        elif isinstance(self.step, Idle):
             if key in (SPACE, WAKE):
-                self._enter(1)
+                self._begin()
+            elif key == MORE:
+                used = self.count or self.health or self.programme and self.programme.did
+                if not used or self.asked_plus:                      # nobody has used it yet, so that's what it's for
+                    self.plus_at = None
+                    self.begin_setup()
+                else:
+                    self.plus_at = self.t
+                    self.say.append(L.PLUS_AT_CLOCK)
+        elif key == REPEAT:
+            self._say_again()
+        elif key == CHEST:
+            self._get_help(self.t, chest=True)
+        elif key == DIZZY:
+            if self.paused != "help":
+                self._unwell(self.t, "dizzy")
+        elif key == HURTS:
+            if self.paused != "help":
+                self._hurts(self.t)
+        elif key == BREATH:
+            if self.paused != "help":
+                self._out_of_breath(self.t)
+        elif self.paused == "check" and key == MORE and self.check["kind"] != "ok":
+            if self.check["kind"] == "fell":
+                self._fell(False)
+            else:
+                self._get_help(self.t, chest=True)                   # it isn't coming back
+        elif self.letting_go and key in (SPACE, CHAIR, MORE, FREE):
+            if key in (MORE, FREE):
+                self._switch(False)
+            else:
+                self._resume()
+                self.say.append(L.KEEP)
+        elif key == HELP or key == MORE and self.offers_help:
+            if self.paused != "help":
+                self._get_help(self.t)
+        elif key == MORE and self.in_exercise and not self.paused and not isinstance(self.step, Rest):
+            self._ask_if_all_right(self.t, line=L.ALL_RIGHT_AGAIN)       # it can be pressed by mistake, so it asks
+        elif key == UNCLEAR:
+            self._not_caught(frame)
+        elif self.paused in ("check", "help") and key != END:
+            if key == SPACE and self.t - self.check["since"] > 0.7:            # not a press that was meant for the exercise
+                self._fell(True) if self.check["kind"] == "fell" else self._all_right()
         elif isinstance(self.step, Results):
             if key in (SPACE, SKIP, END):
-                self.hush = True
+                self.hush, self.paused = True, None
                 self._next()
-        elif isinstance(self.step, (Who, Uncover)):
+        elif isinstance(self.step, Cover):
+            if key in (SPACE, END):    # not a condition for being finished
+                self.hush, self.paused = True, None
+                self._next()
+        elif isinstance(self.step, (Who, Uncover, onboarding.Place)):
             if key == END:
                 self.hush = True
                 self._reset()
         elif self.in_exercise:
             if key == END:
-                self._end_early()
+                if self.paused or self.step.phase == "ask":
+                    self._end_early()
+                else:
+                    self._ask_to_finish()
+            elif key == STOP:
+                if not self.paused:
+                    self._pause("key")
+                    self.say.append(L.PAUSED)
+            elif key in (CHAIR, FREE) or key == SKIP and self.can_switch and isinstance(self.step, Rest):
+                hold = key != FREE     # Skip has nothing else to do in a rest, and a button only ever adds the chair
+                if self.can_switch and hold and not self.cal.hold:
+                    self._switch(True)
+                elif self.can_switch and not hold and self.cal.hold:
+                    self._pause("key")
+                    self.letting_go = True
+                    self.say.append(L.LET_GO)
             elif self.step.phase == "ask" and not self.paused:
                 return                     # an answer to the question, for the step itself
+            elif key == SKIP and self.can_skip and self.over:
+                self._stop_here()
             elif key == SKIP and self.can_skip:
                 self.paused = None
                 self.hush = True
                 self._next(rest=False)     # skipping isn't tiring
+                if self.step.name in L.NEXT:
+                    self.say.append(coming_up(type(self.step), self.cal))          # no rest to say it in
             elif key == SPACE:
                 if isinstance(self.step, Rest) and not self.paused:
                     self.hush = True
                     self._next()
                 elif not self.paused:
                     self._pause("key")
-                elif not frame.covered:
+                    self.say.append(L.PAUSED)
+                elif frame.covered:
+                    self.hush = True
+                    self.say.append(L.SHUT)
+                else:
                     self._resume()
+
+    @property
+    def asked_plus(self):
+        return self.plus_at is not None and self.t - self.plus_at <= C.PLUS_AGAIN_S
+
+    @property
+    def offers_help(self):
+        """When the More button gets help at once: while Renou is asking or paused, and whenever something wasn't finished.
+        During an exercise it asks first whether that's what they meant."""
+        if self.paused:
+            return self.paused != "help"
+        return not self.paused and self.step.name in exercises.ALL and self.step.phase in ("ask", "outro") and not self.step.complete
 
     def _watch_shutter(self, frame):
         if frame.covered:
@@ -491,11 +1228,22 @@ class Session:
 
     def update(self, frame, speaking=False, keys=()):
         """One frame in, lines to speak out. `hush` is True if old speech should stop first."""
+        said = self._update(frame, speaking, keys)
+        if said and said != [L.UNCLEAR]:
+            self.heard = said
+        return said
+
+    def _update(self, frame, speaking, keys):
         self.t = frame.t
         self.hush = False
         self.say = []                  # what the session itself has to say, before the step
         self._who_is_who(frame)
         for key in keys:
+            if key in BUTTONS:         # a shaky hand presses twice
+                again = self.pressed is not None and 0 <= frame.t - self.pressed < C.PRESS_GAP_S
+                if again:
+                    continue
+                self.pressed = frame.t
             if key == HELPED:
                 if self.can_correct:
                     self._correct(self.can_correct)
@@ -512,8 +1260,14 @@ class Session:
         speaking = speaking and not self.hush
         if not self.paused:
             self._watch_helper(frame)
+            if not self.paused:
+                self._watch_over(frame)
+        elif self.paused in ("check", "help"):
+            self._wait_for_word(frame, speaking)
         elif self.paused == "helper":
             self._wait_for_clear(frame, speaking)
+        elif self.in_exercise:
+            self._while_paused(frame, speaking)
         if self.paused:
             return self.say
         self.step.update(frame, speaking)
@@ -521,7 +1275,15 @@ class Session:
         if isinstance(self.step, Meet) and self.step.found is not None and not self.follow.locked and frame.bodies:
             self.follow.lock(frame, self.step.found)
         if self.step.done:
+            before = len(self.say)
             self._next()
+            said += self.say[before:]
+            if self.in_exercise and not self.greeted and not self.cal.fitting:
+                self.greeted = True
+                said += [L.FIRST_TIME] * self.cal.new + [L.DOCTOR_FIRST] * (self.count == 0 and not self.health)
+            if self.step.name in exercises.ALL and not self.warned:
+                self.warned = True
+                said.append(L.STOP_IF_SEATED if self.cal.stay_seated else L.STOP_IF)
         return said
 
 
@@ -535,13 +1297,13 @@ def speak(voice, session, lines):
 # ---- Recording: keypoints, light level, talking and keys, and with a helper the average colour of what each wears.
 # No images. It's written before anyone has worked out who's who, so a replay tests that too.
 class Recorder:
-    def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None, program="checkup"):
+    def __init__(self, path, space=None, height_cm=None, rest_s=None, helper=None, program="checkup", levels=None):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.f = path.open("w")
         self.f.write(json.dumps({"space": space or C.SPACE, "height_cm": height_cm, "meet": True,
                                  "rest_s": C.REST_S if rest_s is None else rest_s, "helper": helper,
-                                 "program": program}) + "\n")
+                                 "program": program, "levels": levels or {}}) + "\n")
 
     def write(self, frame, speaking, keys):
         everyone = {} if frame.bodies is None else {"bodies": [kp.tolist() for kp in frame.bodies], "looks": frame.looks}
@@ -617,7 +1379,7 @@ def print_results(results, last=None):
 class PlainWindow:
     """The original OpenCV window (`--plain`), for when there's no browser."""
     TITLE = "Renou"
-    KEYS = {ord(" "): SPACE, ord("s"): SKIP, ord("b"): FOOT, ord("h"): HELPED, ord("m"): MORE, 27: END, ord("q"): "quit"}
+    KEYS = {ord("n"): NEXT, ord(" "): SPACE, ord("s"): SKIP, ord("b"): FOOT, ord("h"): HELPED, ord("m"): MORE, 27: END, ord("q"): "quit"}
 
     def __init__(self):
         import cv2
@@ -695,33 +1457,40 @@ def run_window(args):
             from voice import Speaker
             voice = Speaker()
         session = Session(on_results=print_results, space=args.space, height_cm=args.height_cm,
-                          helper=True if args.sim_helper else None, program=program)
+                          helper=True if args.sim_helper else None, program=program, programme=Programme())
         session.idle_text = "Press the button to start."
         session.idle_foot = "Simulation: press space to start"
     else:
         from chair_check import chair_in_view
         from pose_source import CameraSource
         from voice import Commands, Speaker, WakeWord, open_ears
-        source, voice = CameraSource(args.camera), Speaker()
+        source, voice, programme = CameraSource(args.camera), Speaker(), Programme(args.participant)
         if not args.no_mic:
             wake, ears = open_ears(WakeWord), open_ears(Commands)
 
         def save(results):
             try:
-                R.save(args.participant, results, session=session.id)
+                R.save(args.participant, results, session=session.id, events=session.events, about=L.about_session(
+                    program == "checkup", session.cal.hold, session.cal.alone, session.cal.stay_seated),
+                    number=programme.session)
             except (OSError, ValueError) as e:     # not worth stopping someone's session for
                 print(f"Couldn't save the results ({e}).")
 
         def finished(results):
             print_results(results, session.last)
 
-        session = Session(on_results=finished, on_progress=save, last=R.last_results(args.participant), space=args.space,
-                          height_cm=args.height_cm, past=R.past_values(args.participant), program=program)
+        session = Session(on_results=finished, on_progress=save, last=programme.last(), space=args.space,
+                          height_cm=args.height_cm, past=programme.past(), program=program, programme=programme,
+                          planned=R.next_day(args.participant),
+                          wobbly=R.wobbly_last_time(args.participant), last_day=R.last_day(args.participant),
+                          unwell=R.unwell_last_time(args.participant))
         if wake is None:
             session.idle_text = "Press the button to start."
         if args.record:
-            recorder = Recorder(args.record, args.space, args.height_cm, program=program)
+            recorder = Recorder(args.record, args.space, args.height_cm, program=program, levels=programme.levels)
 
+    if args.setup:
+        session.begin_setup()
     screen = None
     pending = []
     try:
@@ -753,10 +1522,18 @@ def run_window(args):
             if wake and idle and wake.take():
                 said.append(C.WAKE_PHRASE.lower())
             if ears:
-                said += [p for p in ears.take() if not voice.echoes(p)]
+                heard = [p for p in ears.take() if not voice.echoes(p)]
+                said += [p for p in heard if p != "?"]
+                if heard == ["?"] and not voice.speaking:
+                    pending.append(UNCLEAR)
+                    screen.heard("I didn't catch that", UNCLEAR)
             for phrase in said:
                 if phrase in available:
                     label, key = available[phrase]
+                    if key in ("louder", "quieter"):
+                        if hasattr(voice, "change_loudness"):
+                            voice.change_loudness(1 if key == "louder" else -1)
+                        break
                     pending.append(key)
                     screen.heard(label, key)
                     break              # one at a time: the next moment may offer different things
@@ -769,9 +1546,10 @@ def run_window(args):
             if not args.sim and session.step is not step:      # nothing is being measured yet
                 measuring_soon = session.in_exercise and not isinstance(session.step, Rest)
                 source.refresh(after=C.TRACKER_TIDY if measuring_soon else 0)
-            if not args.sim and session.cal.chair and step.name == "uncover" and session.step.name != "uncover":
+            if not args.sim and session.cal.chair and step.name in ("uncover", "who", "support") and session.step.name in ("meet", "sit") \
+                    and Results in session.plan:
                 if chair_in_view(frame.image) is False:
-                    voice.say("I can't see a chair. Please check that it's in the picture.")
+                    voice.say(L.NO_CHAIR_SEEN)
             wait = max(0.0, frame.t / args.speed - (time.monotonic() - begun)) if args.sim else 0.0
             # In the simulation, commands can be clicked instead of said
             pending = screen.show(frame, session, voice, args.sim, args.sim or wake is not None, wait,
@@ -799,6 +1577,7 @@ def main():
                     help="small: facing Renou, no walking. large: side on, with a 3 m walk")
     ap.add_argument("--checkup", action="store_true",
                     help="the full set of tests, for every few weeks, instead of an everyday session")
+    ap.add_argument("--setup", action="store_true", help="find a good place for Renou first. Once is enough, unless it moves")
     ap.add_argument("--no-chair", action="store_true",
                     help="for testing: only the exercises done standing, with no chair in the room")
     ap.add_argument("--height-cm", type=float, metavar="CM", help="the person's height, to show reach in cm")

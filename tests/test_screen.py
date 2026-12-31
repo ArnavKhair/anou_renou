@@ -84,7 +84,7 @@ def rest_times(press=None):
 
 def test_rests():
     assert rest_times() == pytest.approx([C.REST_S] * 2, abs=0.2)
-    assert rest_times(MORE) == pytest.approx([2 * C.REST_S] * 2, abs=0.2)
+    assert rest_times(MORE) == pytest.approx([C.REST_S + C.MORE_REST_S] * 2, abs=0.2)
     assert max(rest_times(SPACE)) < 0.2
 
 
@@ -172,15 +172,16 @@ def test_picture_only_leaves_during_a_session():
 def test_who_is_there_has_to_be_answered(key, alone):
     person, session = SimPerson(), Session(["balance"])
     session.update(person.read(session), False, [SPACE])
-    session.update(person.read(session))
+    while session.step.name != "who" or session.step.phase != "running":        # the cover comes first: they're still beside Renou
+        session.update(person.read(session))
     session.update(person.read(session), False, [SPACE])            # Start pressed twice isn't an answer
     for _ in range(int(20 / 0.04)):
         said = session.update(person.read(session))
         assert session.step.name == "who"                            # nothing starts until it's answered
-    big, small = state(person.read(session), session, SimVoice())["button"], commands(session, False)
-    assert big == ["Just me", "space"] and small["yes"] == small["someone's with me"] == ["Someone's with me", "more"]
+    big, now = state(person.read(session), session, SimVoice())["button"], commands(session, False)
+    assert big == ["Just me", "space"] == now["yes"] and now["no"] == now["someone's with me"] == ["Someone's with me", "more"]
     said = session.update(person.read(session), False, [key])
-    assert session.hush and session.cal.alone == alone and len(said) + len(session.update(person.read(session))) == 1
+    assert session.hush and session.cal.alone == alone and len(said) + len(session.update(person.read(session))) == 1 + alone         # a check-up is safer with someone there
     while session.step.name != "balance":
         session.update(person.read(session))
     assert state(person.read(session), session, SimVoice())["alone"] == alone
@@ -200,7 +201,7 @@ def test_holding_on_picks_the_session(key, program):
     assert said["yes"] == ["With my chair", "space"] and said["no"] == ["Without it", "more"]
     session.update(person.read(session), False, [key])
     assert state(person.read(session), session, SimVoice())["picked"] == (0 if key == SPACE else 1)
-    while session.step.name != "uncover":
+    while session.step.name in ("who", "support"):
         session.update(person.read(session))
     assert [c.name for c in session.plan if c.name in app.exercises.ALL] == C.SESSIONS[program]
     assert session.cal.hold == (key == SPACE) and not session.cal.alone
@@ -216,6 +217,8 @@ def test_the_large_space_only_has_the_check_up():
 def test_nobody_answers():
     person, session = SimPerson(), Session(["balance"])
     session.update(person.read(session), False, [SPACE])
+    while session.step.name != "who":
+        session.update(person.read(session))
     start = session.t
     while session.step.name != "idle":
         session.update(person.read(session))
@@ -254,7 +257,9 @@ def test_every_word_on_the_tv_is_a_command_and_a_button():
             continue                       # started with the wake word instead
         assert label.lower() in phrases(), label
         assert key == "foot" or key in printed, label
-        assert key in ("foot", "space") or label in ("Someone's with me", "Without it", "That's enough") or printed[key] in label      # printed as the TV says it
+        # Printed as the TV says it, or an answer to a question that's on the TV, or beside its mark at the clock and the results
+        assert key in ("foot", "space") or printed[key] in label or label in (
+            "Someone's with me", "With my chair", "Without it", "That's enough", "Move on", "I need help", "Help", "Set up", "Send", "Go back")
     assert {k for _, k in offered} == {"space", "skip", "more", "end", "foot"}
 
 
@@ -274,7 +279,7 @@ def test_commands_only_work_when_they_make_sense():
     session.update(person.read(session), False, [SPACE])
     assert session.paused
     now = commands(session, False)
-    assert "pause" not in now and "stop" not in now       # saying it twice mustn't start things again
+    assert "pause" not in now and now["stop"][1] == "repeat"            # saying it twice mustn't start things again
     assert now["carry on"] == ["Carry on", "space"]
     assert commands(Session(), False) == {C.WAKE_PHRASE.lower(): [C.WAKE_PHRASE, "wake"]}
 
@@ -284,6 +289,8 @@ def test_skip_waits_until_set_up_is_done(name):
     """One press here used to skip every exercise and go straight to empty results."""
     person, session = session_at(name)
     for keys in ([SKIP], [SPACE], [SKIP]):                 # running, then paused
+        for _ in range(int(C.PRESS_GAP_S * 30) + 2):
+            session.update(person.read(session))
         session.update(person.read(session), False, keys)
         assert session.step.name == name and "skip" not in commands(session, False)
         assert "finish" in commands(session, False)
@@ -296,6 +303,8 @@ def test_renou_doesnt_obey_itself():
     assert not voice.echoes("i'm ready")                   # said long ago
     voice.recent = [["Lovely. I'm ready.", float("inf")]]
     assert voice.echoes("i'm ready") and not voice.echoes("pause")
+    voice.recent = [["If turning makes you dizzy, say skip.", time.monotonic() - C.ECHO_S - .1], ["There's no hurry.", float("inf")]]
+    assert not voice.echoes("skip")                        # still talking, but not about that any more
     voice.recent = [["Now, not yet.", float("inf")]]
     assert not voice.echoes("no")                          # whole words only
 

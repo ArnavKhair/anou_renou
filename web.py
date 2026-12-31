@@ -30,7 +30,7 @@ from voice import phrases
 
 PAGES = Path(__file__).parent / "web"
 TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
-KEYS = {"space", "skip", "end", "foot", "helped", "more", "quit"}
+KEYS = {"space", "skip", "end", "foot", "helped", "more", "quit", "next"}
 CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
           "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
           "chromium", "chromium-browser", "google-chrome")

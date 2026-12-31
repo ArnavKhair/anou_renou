@@ -38,5 +38,5 @@ class FiveStand(ChairExercise):
                 self.finish({"seconds": seconds, "count": 5, "discuss": seconds > C.FIVE_FLAG_S},
                             L.five_done(seconds))
         elif elapsed > C.FIVE_MAX_S:
-            self.finish({"seconds": None, "count": n, "discuss": False},
-                        L.FIVE_STOPPED)
+            self.finish({"seconds": None, "count": n, "discuss": True},
+                        L.FIVE_STOPPED, complete=False)

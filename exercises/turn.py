@@ -27,6 +27,7 @@ class TurnOnTheSpot(Exercise):
     intro = L.TURN
     not_ready = L.STAND_FACING
     go = None
+    upright = True
     SIDES = ("right", "left")
 
     def __init__(self, cal):
@@ -36,7 +37,7 @@ class TurnOnTheSpot(Exercise):
         self._new_turn()
 
     def _new_turn(self):
-        self.sub = "tell"              # tell -> wait -> turning -> (lost)
+        self.sub = "tell"              # (rest ->) tell -> wait -> turning -> (lost)
         self.go_t = self.lost_at = self.asked = None
         self.early = False             # set off before "Go!"
         self.square = 1.0              # how squarely they stand before they set off
@@ -54,6 +55,9 @@ class TurnOnTheSpot(Exercise):
         self._new_turn()
         return True
 
+    def moving_since(self):
+        return self.go_t if self.sub in ("turning", "lost") else None
+
     def turned(self, kp):
         """As in base.py, but stepping nearer or further while turning makes no difference."""
         turned, torso = super().turned(kp), P.torso_length(kp)
@@ -70,10 +74,14 @@ class TurnOnTheSpot(Exercise):
         t, turned = frame.t, self.turned(frame.kp)
         side = self.SIDES[len(self.times)]
         self.hud.live["side"] = side
-        if self.sub == "tell":
+        if self.sub == "rest":         # an inner ear takes longer to stop than the feet do
+            self.hud.caption, self.hud.hint, self.hud.big, self.hud.unit = L.TURN_REST_NOW, "", "", ""
+            self.rested = t if self.rested is None else self.rested
+            self.sub = "tell" if t - self.rested >= C.TURN_REST_S else "rest"
+        elif self.sub == "tell":
             self.say(L.TURN_SIDE[side])
-            self.hud.caption, self.hud.big = L.TURN_NOW[side], ""
-            self.hud.hint = "No hurry" if self.cal.alone else "Helper: stay close"
+            self.hud.caption, self.hud.big, self.hud.unit = L.TURN_NOW[side], "", "seconds"
+            self.hud.hint = "No hurry"
             self.sub = "wait"
         elif self.sub == "wait":
             self._turning(t, turned, frame.kp)
@@ -85,7 +93,7 @@ class TurnOnTheSpot(Exercise):
             elif speaking or self.asked is None:
                 self.asked = t
             elif t - self.asked > C.REPROMPT_S:
-                self.say(self.not_ready)
+                self.nag(self.not_ready)
                 self.asked = t
         elif self.sub == "lost":
             if t - self.lost_at > C.TURN_PAUSE_S and self.facing_me(frame.kp):
@@ -163,6 +171,7 @@ class TurnOnTheSpot(Exercise):
         if len(self.times) < 2:
             self.say(L.TURN_REST if seconds is not None else L.TURN_MISSED)
             self._new_turn()
+            self.sub, self.rested = "rest", None
             return
         timed = any(v is not None for v in self.times.values())
-        self.finish(dict(self.times), L.TURN_DONE if timed else L.TURN_UNTIMED)
+        self.finish(dict(self.times), L.TURN_DONE if timed else L.TURN_UNTIMED, complete=timed)

@@ -15,7 +15,8 @@ class FunctionalReach(Exercise):
     intro = L.REACH
     not_ready = L.REACH_SIDE_ON
     go = None
-    arms_out = True
+    arms_out = upright = leans = True
+    go_word = "Reach"
 
     def __init__(self, cal):
         super().__init__(cal)
@@ -35,6 +36,9 @@ class FunctionalReach(Exercise):
     def redo(self):
         self._new_try(L.REACH_ARM)
         return True
+
+    def moving_since(self):
+        return self.asked if self.sub == "reach" else None
 
     def legs(self, kp):
         return P.ankle(kp) is not None
@@ -135,4 +139,4 @@ class FunctionalReach(Exercise):
         self.finish({"torsos": None if mean is None else round(mean, 2), "cm": cm,
                      "tries": [None if x is None else round(x, 2) for x in self.tries],
                      "discuss": cm is not None and cm <= C.REACH_FLAG_CM},
-                    L.REACH_DONE if good else L.REACH_STOPPED)
+                    L.REACH_DONE if good else L.REACH_STOPPED, complete=bool(good))

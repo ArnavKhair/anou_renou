@@ -50,4 +50,4 @@ class TimedUpAndGo(ChairExercise):
                 return
         self.hud.caption = L.TUG_BACK if self.away else L.TUG_OUT
         if elapsed > C.TUG_MAX_S:
-            self.finish({"seconds": None, "discuss": False}, L.TUG_STOPPED)
+            self.finish({"seconds": None, "discuss": False}, L.TUG_STOPPED, complete=False)

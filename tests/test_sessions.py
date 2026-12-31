@@ -30,12 +30,13 @@ def test_the_whole_session(program, helper, legs):
     for name in ("heel_raise", "side_step"):
         assert out[name]["count"] == out[name]["goal"] == C.REPS and out[name].get("held", False) == held
     assert out["side_step"]["right"] == out["side_step"]["left"] == 5
-    assert out["balance"]["holds"] == [10.0] * (4 if helper and not held else 3)
+    assert out["balance"]["holds"] == [10.0] * 3                 # one leg is only for the check-up
     if held:
-        assert out["easy_stand"]["count"] == C.EASY_STANDS and voice.now < 9 * 60
+        assert out["easy_stand"]["count"] == C.EASY_STANDS 
         assert abs(out["short_march"]["steps"] - person.truth["swings"]) <= 2
+    assert abs(voice.now / 60 - C.MINUTES[program]) < 1             # what they were told before choosing
     said = " ".join(text for _, text in voice.said)
-    assert (L.SIDE_SWAP in said) == held and L.MOVE_ON not in said and L.REPS_STOPPED not in said
+    assert (L.fill(L.SIDE_SWAP, C.REPS) in said) == held and L.MOVE_ON not in said and L.REPS_STOPPED not in said
 
 
 @pytest.mark.parametrize("hold", [True, False])
@@ -133,15 +134,14 @@ def test_the_words_match_whether_theyre_holding_on():
     for helper in (True, False):
         held, free = said["supported", helper], said["confident", helper]
         for words in (L.BALANCE, L.HEELS, L.SIDE):
-            assert words[L.HOLDING] in held and words[L.HOLDING] not in free
-        assert L.ARMS_SEATED in held and L.ARMS in free and L.HEELS[L.FREE] in free and L.SIDE[L.FREE] in free
-        assert L.BALANCE[L.HELPER if helper else L.ALONE] in free and L.BACK[L.HELPER if helper else L.ALONE] in free
+            assert L.fill(words[L.HOLDING], C.REPS) in held and L.fill(words[L.HOLDING], C.REPS) not in free
+        assert L.ARMS_SEATED in held and L.ARMS in free and L.fill(L.HEELS[L.FREE], C.REPS) in free and L.fill(L.SIDE[L.FREE], C.REPS) in free
+        assert L.BALANCE[L.ALONE] in free and L.fill(L.BACK[L.HELPER if helper else L.ALONE], C.REPS) in free
     assert "And hold." in L.fixed()
 
 
 def test_every_exercise_has_its_words():
     import exercises
-    page = (Path(__file__).resolve().parents[1] / "web" / "page.js").read_text()
     coach = (Path(__file__).resolve().parents[1] / "web" / "figure.js").read_text()
     for name in exercises.ALL:
-        assert name in R.LABELS and name in L.NEXT and f"{name}: [" in page and f'case "{name}"' in coach, name
+        assert name in R.LABELS and name in L.NEXT and f'case "{name}"' in coach, name

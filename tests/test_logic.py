@@ -96,6 +96,8 @@ def test_keys_pause_skip_and_end():
     person, session = SimPerson(), Session(space="large", helper=True)
 
     def go(until, key=None):
+        for _ in range(int(C.PRESS_GAP_S * 30) + 2):          # nobody presses twice in one moment on purpose
+            session.update(person.read(session))
         session.update(person.read(session), False, [key] if key else [])
         for _ in range(3000):
             if until():
@@ -113,6 +115,7 @@ def test_keys_pause_skip_and_end():
     go(lambda: session.step.name == "face", "skip")
     assert session.results == {"chair_stand": None, "tug": None}
     go(lambda: session.step.name == "balance")
+    go(lambda: session.finishing, "end")                  # the first press asks, the second means it
     go(lambda: session.step.name == "results", "end")
     assert [r[1] for r in session.rows] == ["skipped"] * 3
 
@@ -280,7 +283,9 @@ def test_dual_task_without_knees():
 def test_standing_at_the_sit_prompt_recovers():
     person = SimPerson(stands_when_asked_to_sit=True, legs_visible=False)
     _, voice, out = run_sim(person, ["chair_stand"])
-    assert sum(text == L.SIT["front"] for _, text in voice.said) == 2
+    said = [text for _, text in voice.said]
+    # It never says well done for something it didn't see, and it says why it goes back
+    assert said.index(L.SIT["front"]) < said.index(L.SAT_MAYBE) < said.index(L.NO_RISE) < said.index(L.SIT_AGAIN) < said.index(L.SAT)
     assert out["chair_stand"]["count"] == person.truth["chair_stand"]
 
 
@@ -290,7 +295,7 @@ def test_only_like_is_compared_with_like(tmp_path):
     last = R.last_results("P01", tmp_path)
     by_sway = {"step_test": {"steps": 90, "method": "upper_body", **base}}
     by_knee = {"step_test": {"steps": 90, "method": "full_body", **base}}
-    assert R.rows(by_sway, last)[0][2] == ""
+    assert "last time" not in R.rows(by_sway, last)[0][2]
     assert R.rows(by_knee, last)[0][2] == "10 steps more than last time"
     R.save("P01", by_sway, tmp_path)
     assert R.rows(by_sway, R.last_results("P01", tmp_path))[0][2] == "same as last time"
@@ -301,7 +306,7 @@ def test_a_one_minute_march_is_not_compared_with_two():
     new = out["step_test"]
     assert new["seconds"] == C.STEP_S == 60
     old = {"steps": 100, "method": new["method"]}              # saved when it was always 2 minutes
-    assert R.rows(out, R.remember({}, {"step_test": old}))[0][2] == ""
+    assert "last time" not in R.rows(out, R.remember({}, {"step_test": old}))[0][2]
     assert R.rows(out, R.remember({}, out))[0][2] == "same as last time"
     assert not any("two minutes" in text for _, text in voice.said)
 
@@ -321,8 +326,8 @@ def test_alone_leaves_out_one_leg_and_the_helper():
 def test_three_stances_are_not_compared_with_four():
     last = {"balance": {"full_body": {"passed": 4}}}
     r = {"method": "full_body", "confidence": "medium", "why": "", "passed": 3, "discuss": False}
-    assert R.rows({"balance": {**r, "stances": 3}}, last)[0][2] == ""
-    assert R.rows({"balance": {**r, "stances": 4}}, last)[0][2] != ""
+    assert "last time" not in R.rows({"balance": {**r, "stances": 3}}, last)[0][2]
+    assert "last time" in R.rows({"balance": {**r, "stances": 4}}, last)[0][2]
 
 
 def test_everything_said_was_recorded_ahead_unless_it_has_a_number():

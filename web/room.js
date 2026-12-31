@@ -10,6 +10,9 @@ for (const [key, cap] of Object.entries(caps)) {
   cap.append(mark(key));
   cap.onclick = () => { cap.blur(); send("key", key); };
 }
+// Which session it is. The next one begins only when it's clicked here: there's no key for it, and opening the app doesn't count
+const plan = $("plan"), next = plan.querySelector("button");
+next.onclick = () => { next.blur(); send("key", "next"); };
 let was = {};
 listen("words", s => {
   $("gone").hidden = !!s;
@@ -19,6 +22,15 @@ listen("words", s => {
   const now = Object.fromEntries([s.button, ...s.small].filter(Boolean).map(([label, key]) => [key, label]));
   for (const key in caps) caps[key].parentElement.classList.toggle("lit", key in now);
   document.querySelector("#renou .eye").classList.toggle("open", !s.covered);
+
+  plan.hidden = !s.plan;
+  if (s.plan) {
+    const { session, did, ready, notes } = s.plan, busy = !ready && s.scene !== "idle";
+    plan.querySelector("h2").textContent = `Session ${session}${did ? " is done" : ""}`;
+    if (notes.join() !== was.notes) plan.querySelector("ul").replaceChildren(...notes.map(n => make("li", "", n)));
+    next.disabled = !ready;
+    plan.querySelector("p").textContent = busy ? "You can go on once this one is over." : ready && s.scene !== "idle" ? `Session ${session + 1} starts as soon as you click.` : did ? `Renou's big button does session ${session} again.` : `Do session ${session} first, with Renou's big button.`;
+  }
 
   const idle = s.scene === "idle", hearing = idle ? !!s.wake : s.commanding && Object.keys(now).length > 0;
   $("mic").classList.toggle("on", hearing);
@@ -37,5 +49,5 @@ listen("words", s => {
     const cap = caps[s.last[1]];
     cap.classList.add("down"); setTimeout(() => cap.classList.remove("down"), 170);
   }
-  was = { words: words.join(), last: s.last[0] };
+  was = { words: words.join(), last: s.last[0], notes: s.plan && s.plan.notes.join() };
 });

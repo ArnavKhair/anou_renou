@@ -22,21 +22,21 @@ def test_the_whole_session_without_a_chair(helper):
     session, voice, out = run_sim(person, program="no_chair", helper=helper)
     assert list(out) == C.NO_CHAIR and all(out.values())
     assert [out[n]["count"] for n in ("heel_raise", "side_step", "back_step")] == [10, 10, 10]
-    assert out["balance"]["holds"] == [10.0] * (4 if helper else 3)
+    assert out["balance"]["holds"] == [10.0] * 3
     assert None not in (out["turn"]["left"], out["turn"]["right"], out["reach"]["torsos"])
     assert not any(r.get("held") for r in out.values())
     said = [text for _, text in voice.said]
     assert L.STAND_FIRST in said and L.MOVE_ON not in said
     parts = {part for text in said for part in L.split(text)}
-    # With a helper, "hold on to something" while marching isn't about a chair
-    assert not [p for p in parts if CHAIR.search(p) and "hold on to something" not in p]
+    # When to stop is the same for everyone, and there's always somewhere to sit
+    assert not [p for p in parts if CHAIR.search(p) and p not in L.STOP_IF]
     assert not {p for p in parts if not any(c.isdigit() for c in p)} - set(L.fixed())      # all recorded ahead
     assert max(map(len, parts)) < 100
 
 
 def test_only_one_step_of_set_up_and_no_question_about_the_chair():
     steps = [s.name for s in Session(program="no_chair").plan]
-    assert steps[:5] == ["idle", "who", "uncover", "meet", "face"]
+    assert steps[:5] == ["idle", "uncover", "who", "meet", "face"]
     assert not {"support", "sit", "stand"} & set(steps)
     assert all(s.name in ("who", "support", "sit", "stand") or s.name in steps for s in Session(program="confident").plan
                if s.name not in exercises.ALL)
@@ -48,13 +48,13 @@ def test_the_answer_to_just_me_doesnt_mention_a_chair():
     for program, clear in (("no_chair", True), ("checkup", False)):
         person, voice, session, said = SimPerson(), SimVoice(), Session(program=program), []
         keys = [SPACE]
-        while session.step.name in ("idle", "who"):
+        while session.step.name in ("idle", "uncover", "who"):
             frame = person.read(session)
             voice.now = frame.t
             for line in session.update(frame, voice.speaking, keys):
                 voice.say(line)
                 said.append(line)
-            keys = [SPACE] if session.step.name == "who" and not voice.speaking else []
+            keys = [SPACE] if session.step.name == "who" and session.step.phase == "running" and not voice.speaking else []
         assert (L.WHO_ALONE[L.NO_CHAIR] in said) == clear and (L.WHO_ALONE[L.ALONE] in said) != clear
 
 

@@ -15,18 +15,72 @@ SESSIONS = {
     "supported": ["arm_raise", "easy_stand", "heel_raise", "balance", "side_step", "short_march"],
     "confident": ["arm_raise", "chair_stand", "heel_raise", "balance", "side_step", "back_step", "turn", "step_test"],
 }
+# Asked for the chair halfway, or to go on without it: these are the same exercise with and without, so neither is done twice
+TWINS = {"easy_stand": "chair_stand", "short_march": "step_test"}
+MINUTES = {"supported": 10, "confident": 14}   # about how long each takes with its rests, from the simulator; shown before choosing
 # For trying Renou out where there's no chair: `app.py --no-chair`. Everything here is done standing, with nothing to hold.
 NO_CHAIR = ["arm_raise", "heel_raise", "balance", "side_step", "back_step", "turn", "reach", "step_test"]
 # The check-up, every few weeks: `app.py --checkup`. The large space only has this one.
 # Remove a test by deleting its name. "dual_task" (march, then march while counting) can be added to either.
 EXERCISES = {
-    "small": ["chair_stand", "arm_raise", "five_stand", "balance", "turn", "reach", "step_test"],
+    "small": ["arm_raise", "balance", "chair_stand", "turn", "five_stand", "reach", "step_test"],      # balance before the legs are tired
     "large": ["chair_stand", "tug", "balance", "step_test"],
 }
-RESULTS_SHOW_S = 25.0          # results stay up this long, or until space
-REST_S = 15.0                  # [GUESS] rest between exercises; the button starts sooner, M adds the same again
+RESULTS_SHOW_S = 60.0          # results stay up this long after Renou has read them out, or until space
+SEND_SHOW_S = 180.0            # ...and this long while someone's getting their phone
+NEXT_DAYS = 2                  # "Let's do this again on Friday": every other day, as Otago does
+REST_S = 30.0                  # [GUESS] rest between exercises, long enough to sit down for; the button starts sooner
+MORE_REST_S = 15.0             # ...and More adds this
+FIVE_MIN_STANDS = 5            # fewer than this in 30 seconds: the five quick ones are left out
 WHO_WAIT_S = 90.0              # [GUESS] no answer to "Is someone with you?" for this long: back to the clock
 REPROMPT_S = 12.0              # repeat an instruction if nothing happens
+
+# ---- When something isn't finished ---------------------------------------
+ASK_AGAIN_S = 15.0             # [GUESS] no answer to "another go?" or "another minute?" for this long: ask again, naming the buttons
+TRY_AGAIN_WAIT_S = 25.0        # [GUESS] ...and still none for this long after that = no. Renou may be across the room
+PRESS_GAP_S = 0.6              # [GUESS] a second press this soon is a shaky hand, not a second wish
+HARD_TO_STAND = 3              # [GUESS] about this many times asked to stand up in set-up, and they haven't: offer to stay seated
+BEGUN_S = 0.3                  # [GUESS] already lifting before "Go!" for this long: that counts
+# "Are you all right?" Checked with one recorded session: a stumble dropped the shoulders 0.35 torso-lengths in half a second.
+# Balancing otherwise moved them 0.15 at most, heel raises 0.17 and side steps 0.23. Sitting down: 0.53 to 0.98.
+# It isn't a fall detector: it has never been tried with a fall, and someone out of the picture can't be seen falling.
+SUDDEN_DROP = 0.30             # [GUESS] shoulders this much lower, torso-lengths...
+SUDDEN_S = 0.5                 # [GUESS] ...within this long
+LOW_DOWN = 0.60                # [GUESS] or this much lower than standing...
+LOW_S = 3.0                    # [GUESS] ...for this long, in something that's done standing
+SEAT_BELOW = 0.8               # [GUESS] how far sitting is below standing, torso-lengths, where nobody sat down in set-up
+ON_THE_FLOOR = -0.5            # [GUESS] hips this far below sitting, as a share of the way from sitting up to standing
+SEATED = 0.45                  # [GUESS] ...and between that and this they've sat down
+NAGGED = 2                     # asked to get into place this often without anything happening: time to ask if they're all right
+RECHECK_S = 60.0               # [GUESS] they say they're all right, but they aren't up: look again after this
+PAUSE_ASK_S = 120.0            # [GUESS] paused this long: say how to go on
+PAUSE_END_S = 420.0            # [GUESS] ...and this long: end the session, and keep what's done
+SETTLE_S = 1.5                 # [GUESS] after a sudden drop, wait this long to see where they end up: on their chair, or not
+SAT_STILL = 0.12               # [GUESS] ...sitting is this still, as a share of the way from sitting to standing, for the last part of it
+HELP_TIMES = 5                 # what to do is said this often. After that it stays on the TV, without the voice
+BACK_S = 2.0                   # [GUESS] out of sight, and now standing there again for this long: ask them
+BREATH_S = 45.0                # [GUESS] "I'm out of breath": ask after this long if it's coming back
+LET_GO_S = 25.0                # [GUESS] no answer to "keep your chair?" for this long = keep it
+PLUS_AGAIN_S = 30.0            # at the clock, a second press of plus within this long starts the setting up
+AWAY_DAYS = 14                 # [GUESS] this long since the last time: welcome them back, and don't compare
+FEWER_SHARE = 0.15             # [GUESS] this much less than last time is worth a word. Twice running, worth a doctor
+NTH = 5                        # every fifth session, say how many it's been
+GONE_S = 4.0                   # [GUESS] or out of sight for this long
+CHECK_AFTER_S = 1.5            # [GUESS] still watched for this long after an exercise that ended early
+CHECK_AGAIN_S = 8.0            # [GUESS] no answer: ask again
+CHECK_GIVE_UP_S = 20.0         # [GUESS] still none: the help screen, unless they're plainly standing there
+HELP_AGAIN_S = 20.0            # [GUESS] say what to do again this often
+EMERGENCY = "9-1-1"            # where Renou is used. It can't phone anyone: this is only what it says
+EMERGENCY_WRITTEN = "911"      # ...and what the TV shows, as it's dialled
+
+# ---- One thing to do better (Coach in exercises/base.py) -------------------
+CUE_AFTER = 2                  # [GUESS] it has to happen this many times running
+CUE_TIMES = 2                  # each is said at most this often in one exercise
+CUE_GAP_S = 6.0                # [GUESS] at least this long between two
+CUE_SHOW_S = 4.0               # how long it's on the TV
+LEAN_MAX = 24.0                # [GUESS] degrees sideways during a side step. Recorded: 28-40 leaning, up to 18 done well
+HEEL_DROP_S = 0.22             # [GUESS] down from the toes faster than this = dropping
+SIT_DROP_S = 0.45              # [GUESS] from nearly up to nearly down faster than this = dropping into the chair
 
 # ---- Camera and feed -----------------------------------------------------
 CAMERA = None                  # None = find the Mac's built-in camera; or an index from `pose_source.py --list`
@@ -70,7 +124,7 @@ FOLLOW_LOOKS_APART = 12.0      # [GUESS] two people's clothes must differ this m
 FOLLOW_CLOSE = 0.9             # [GUESS] the helper's middle this close sideways = they overlap
 FOLLOW_UNSURE_S = 1.5          # [GUESS] someone's there but it may not be the person, for this long
 BLOCKED_S = 0.5                # [GUESS] the helper in front for this long during an exercise: pause, and do it again
-GLANCE_S = 0.3                 # [GUESS] a rest isn't tracked, but with a helper Renou looks this often to keep up with who's who
+GLANCE_S = 0.3                 # [GUESS] a rest or a pause isn't tracked, but Renou looks this often: to see that nobody's on the floor, and with a helper who's who
 CLEAR_S = 1.0                  # [GUESS] in clear view this long before going again
 REDO_MAX = 2                   # [GUESS] whole exercises are done again at most this often; after that, low confidence
 TOUCH = 0.12                   # [GUESS] a hand this close to the other person is on them
@@ -82,8 +136,9 @@ TOUCH_DEPTH = 0.30             # [GUESS] bodies differing more in size (this is 
 
 # ---- Voice ---------------------------------------------------------------
 VOICE = "af_heart"             # try "af_bella" (American) or "bf_emma" (British); then run setup_models.py again
-VOICE_SPEED = 0.95             # 1 = normal; a little slower is easier to follow
-VOICE_PAUSE_S = 0.32           # breath between sentences
+VOICE_SPEED = 0.7              # 158 words a minute, measured. 0.95 was 221: too fast to follow for someone hard of hearing
+VOICE_PAUSE_S = 0.6            # breath between sentences
+SIM_VOICE_RATE = 13            # characters a second, about as fast as the real voice
 SOUND_RESERVE_S = 0.2          # sound kept ready for the loudspeaker, up to 0.3; raise it if the voice ever crackles
 SOUND_IDLE_S = 5.0             # let go of the loudspeaker after this long without a word
 VOICE_MODEL = ("models/kokoro-v1.0.onnx", "models/voices-v1.0.bin")
@@ -98,31 +153,73 @@ WAKE_COOLDOWN_S = 2.0
 # also the words on Renou's buttons. These are other ways to say the same thing; `screen.py` decides which
 # work when. Every word must be one the speech model knows.
 ALSO_SAY = {
-    "Just me": ["no", "i'm alone", "on my own", "nobody"],
-    "Someone's with me": ["yes", "someone is with me", "i have a helper"],
-    "Pause": ["stop"],
-    "Carry on": ["continue", "keep going", "start"],
+    "Just me": ["yes", "yeah", "yes i am", "i'm alone", "on my own", "i'm on my own", "nobody"],
+    "Someone's with me": ["no", "someone is with me", "i have a helper"],
+    "Pause": ["stop", "wait", "hold on", "i'm tired", "i need a rest"],
+    "Stay seated": ["yes", "yeah", "yes please", "stay sitting", "i can't stand", "i can't"],
+    "I'll try again": ["no", "try again"],
+    "Louder": ["speak up", "i can't hear you", "a bit louder"],
+    "Quieter": ["not so loud", "a bit quieter"],
+    "Carry on": ["continue", "keep going", "start", "okay", "i'm ready"],
     "Start now": ["start", "i'm ready"],
-    "Keep going": ["yes", "yes please", "another minute"],
-    "That's enough": ["no", "no thank you", "stop", "i'm done"],
-    "Done": ["i'm done", "finish"],
-    "Skip": ["skip this", "skip it"],
-    "More rest": ["more time"],
-    "With my chair": ["yes", "with the chair", "hold on"],
-    "Without it": ["no", "without", "without the chair"],
+    "Keep going": ["yes", "yes please", "yeah", "okay", "sure", "another minute", "one more minute"],
+    "That's enough": ["no", "no thank you", "no thanks", "stop", "i'm done", "leave it there"],
+    "Try again": ["yes", "yes please", "yeah", "okay", "sure", "again"],
+    "Move on": ["no", "no thank you", "no thanks", "stop", "leave it there", "i'm tired"],
+    "I'm all right": ["i'm fine", "i'm okay", "okay", "yes", "yes i'm fine", "yes i'm all right"],
+    "I need help": ["help", "help help", "help me", "please help", "please help me", "i've fallen", "i've fallen over", "i fell", "i fell over", "get help",
+                    "call someone", "get someone", "i'm hurt", "i'm not all right", "i'm not okay"],
+    "I'm dizzy": ["i feel dizzy", "i feel unwell", "i don't feel well", "i feel faint", "i feel sick", "i'm going to faint"],
+    "My chest hurts": ["chest pain", "i have chest pain", "my heart hurts", "i can't breathe", "i can't get my breath"],
+    "I'm out of breath": ["i'm breathless", "i need to get my breath back", "let me get my breath back"],
+    "I fell": ["yes", "yeah", "yes i did", "yes i fell", "i did"],
+    "I didn't fall": ["no", "no i didn't", "i did not"],
+    "It's easier": ["much easier", "yes", "yeah", "yes it is", "i'm fine", "i'm all right"],
+    "Yes": ["yeah", "yes i do", "yes i have", "i do", "i have"],
+    "No": ["no i don't", "no i haven't", "i don't", "i haven't"],
+    "I've told them": ["yes", "yeah", "i have", "yes i have", "i told them"],
+    "Not yet": ["no", "no not yet", "no i haven't", "no it isn't", "not really"],
+    "It hurts": ["that hurts", "my knee hurts", "my hip hurts", "my back hurts", "my shoulder hurts", "my leg hurts"],
+    "Say that again": ["pardon", "what", "what was that", "repeat that", "can you repeat that", "can you say that again", "say it again"],
+    "Go back": ["back"],
+    "Send": ["send it", "send it to my phone"],
+    "Set up": ["set up"],
+    "Done": ["i'm done"],
+    "Skip": ["skip this", "skip it", "i can't do this", "i can't"],
+    "More rest": ["more time", "wait", "hold on", "i'm tired"],
+    "With my chair": ["yes", "yes please", "yeah", "okay", "sure", "with the chair", "my chair", "my chair please", "can i have my chair", "can i have my chair please"],
+    "Without it": ["no", "no thanks", "no thank you", "without", "without the chair"],
     "Finish": ["finish here", "not now"],
     "Foot moved": ["the foot moved"],
 }
 COMMAND_MODEL = "models/vosk-model-small-en-us-0.15"
 COMMAND_CONFIDENCE = 0.8       # [GUESS] 0-1, for the least certain word
-ECHO_S = 2.0                   # [GUESS] ignore a command Renou itself said this recently (the TV's speakers reach the mic)
+HELP_CONFIDENCE = 0.5          # [GUESS] ...for "help", a chest that hurts and feeling dizzy, where a false alarm is better than a miss
+ECHO_S = 1.0                   # [GUESS] ignore a command in a sentence Renou is saying, or said this recently (the TV's speakers reach the
+                               # mic). A person's answer takes longer: it's only heard half a second after they've finished it
+UNCLEAR_TIMES = 2              # "I didn't catch that" at most this often for one question
+LOUDNESS = [0.5, 0.75, 1.0, 1.5, 2.2, 3.0]     # "louder" and "quieter" go along these. Loud parts are rounded off, not cut
+LOUDNESS_FILE = "voice-cache/loudness.txt"     # remembered here
 
 # ---- Calibration ---------------------------------------------------------
 CAL_STILL_S = 1.0
 CAL_SETTLE_S = 2.5             # [GUESS] time to sit or stand after the instruction, before looking
+SIT_DROP = 0.50                # [GUESS] shoulders this much lower than they've been = they've sat down. Recorded: over 1.0
+SIT_THIGH = 0.60               # [GUESS] no such drop, and knees this far below the hips = still standing. Recorded: 0.62-0.80
 CAL_STILL_TOL = 0.10           # [GUESS] movement allowed while "still", torso-lengths
 STAND_MIN_RISE = 0.40          # [GUESS] standing hips must be this far above seated, torso-lengths
 FACING_MIN = 0.40              # [GUESS] shoulder width / torso that counts as facing the camera
+
+# ---- Finding a place for Renou (onboarding.py) -----------------------------
+# In picture heights. The outline on the TV is drawn to the middle of these
+FIT_TORSO = (0.15, 0.30)       # [GUESS] shoulders to hips: any smaller is too far away, any bigger too close
+FIT_HEAD = 0.03                # [GUESS] nose at least this far below the top
+FIT_HIPS = 0.90                # [GUESS] hips at least this far above the bottom
+FIT_STANDING = (0.42, 0.70)    # [GUESS] hips between these when standing...
+FIT_SEATED = (0.58, 0.86)      # [GUESS] ...and between these when sitting
+FIT_SIDE = 0.13                # [GUESS] middle of the body this close to the middle of the picture
+FIT_HOLD_S = 1.5               # [GUESS] everything right for this long
+FIT_ARMS = 100.0               # [GUESS] degrees; arms at least this high to see whether they fit
 
 # ---- Every exercise ------------------------------------------------------
 # Distances are in torso-lengths (shoulders to hips) because legs may be out of view.
@@ -172,7 +269,6 @@ BALANCE_LOST_S = 1.0           # [GUESS] can't see the person: restart the stanc
 # ---- 1-minute step test --------------------------------------------------
 STEP_S = 60.0                  # the clinical test is 2 minutes, which was too long for people here, so its norms don't apply
 STEP_MORE_MIN = 30             # [GUESS] at least this many steps in that minute, or it just ends: no offer of another
-STEP_MORE_WAIT_S = 10.0        # [GUESS] no answer to "one more minute?" for this long after asking = no
 KNEE_UP_AT = 0.50              # [README] halfway between standing knee and hip
 KNEE_DOWN_AT = 0.25            # [README] halfway back down
 # Knees out of view: count side-to-side trunk sway instead
@@ -185,12 +281,15 @@ SWAY_MIN_PERIOD_S = 0.5        # [GUESS] faster than this isn't marching
 ARM_HOLD_S = 0.5               # [GUESS] an angle counts once held this long
 ARM_UP = 60.0                  # [GUESS] degrees: the raise has started
 ARM_DOWN = 40.0                # [GUESS] degrees: arms are back down
+ARM_SOME = 25.0                # [GUESS] degrees: as high as a stiff shoulder may go. Hanging, they're at 10 to 20
+ARM_SOME_S = 1.0               # [GUESS] ...and then lowered for this long
 ARM_MAX_S = 20.0               # [GUESS] give up
 
 # ---- Turn on the spot ----------------------------------------------------
 TURN_EDGE = 0.90               # [GUESS] shoulder width share where the clock starts and stops
 TURN_AWAY = -0.50              # [GUESS] shoulders this far reversed = back to the camera
 TURN_NOSE = 0.10               # [GUESS] nose this far to one side of the shoulders, torso-lengths
+TURN_REST_S = 12.0             # [GUESS] standing still between the two turns, until the room stops moving
 TURN_STILL_S = 1.0             # [GUESS] standing still this long before setting off = that's how squarely they stand
 TURN_END = 0.50                # [GUESS] all the way round, more or less facing Renou again...
 TURN_STOP_S = 1.0              # [GUESS] ...and stopped for this long = finished, even if not quite square
@@ -216,6 +315,19 @@ TORSO_PER_HEIGHT = 0.288       # shoulder-to-hip share of body height (standard 
 # 0.04 to 0.06, and swaying hard up to 0.04, so steps back are only ever "about".
 REPS = 10                      # Otago: 10 heel raises, 10 steps
 EASY_STANDS = 5                # Otago level A: 5 stands with both hands for support
+SHORT_MARCH_S = 45.0           # [GUESS]
+# How much of what's practised, from the start to the most, over the weeks (programme.py). One exercise goes up per session, and
+# only after it went well UP_AFTER times running. Steps to the side need an even number: half of them each way.
+GOALS = {                      # [GUESS] up to about Otago's two sets of ten. Have a physiotherapist look at it
+    "easy_stand": [EASY_STANDS, 6, 8, 10],
+    "heel_raise": [REPS, 12, 14, 16, 20],
+    "side_step": [REPS, 12, 14, 16, 20],
+    "back_step": [REPS, 12, 14, 16],
+    "short_march": [SHORT_MARCH_S, 60.0, 75.0, 90.0],              # seconds
+}
+HOLDABLE = ("heel_raise", "side_step", "back_step", "short_march")      # with a hand on the chair or without: each has its own level
+UP_AFTER = 2                   # [GUESS] the usual rule of thumb: twice running before more is added
+REP_TAKES_S = 3.0              # [GUESS] about how much longer one more takes, for "about 10 minutes"
 HEEL_UP = 0.055                # [GUESS] shoulders and hips both this much higher = up on the toes (about 2.5 cm)
 HEEL_STILL = 0.02              # [GUESS] movement allowed while flat on the floor
 SIDE_OUT = 0.25                # [GUESS] shoulders and hips this far to the side = a step (about 12 cm)
@@ -227,10 +339,9 @@ REP_BACK_MAX = 0.6              # [GUESS] ...and nearer than this share of the d
 REP_STILL_S = 1.0              # [GUESS] still this long = this is where they rest
 REP_STAYED_S = 4.0             # [GUESS] out for this long and still = they've moved, so start from here
 REPS_STOPPED_S = 20.0          # [GUESS] nothing for this long = they've had enough
-SIDE_SWAP_S = 3.0              # [GUESS] time to walk round to the other side of the chair
-
-# ---- Easy march ----------------------------------------------------------
-SHORT_MARCH_S = 45.0           # [GUESS]
+SIDE_SWAP_S = 3.0              # [GUESS] time to walk round to the other side of the chair, at least
+SIDE_SWAP_MAX_S = 60.0         # [GUESS] ...and at most
+REMIND_S = 8.0                 # [GUESS] no more of them for this long: say what to do again
 
 # ---- Dual-task march (off unless listed in EXERCISES) ---------------------
 DUAL_S = 30.0                  # [GUESS] length of each half

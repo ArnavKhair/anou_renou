@@ -16,7 +16,8 @@ function tone(notes, gap = .11, loud = .16) {
 }
 
 // ---- words
-const put = (el, text) => { text = String(text ?? "").replaceAll("'", "’"); if (el.textContent !== text) { el.textContent = text; return true; } };
+const curl = text => String(text ?? "").replaceAll("'", "’");
+const put = (el, text) => { text = curl(text); if (el.textContent !== text) { el.textContent = text; return true; } };
 const replay = (el, name) => { el.classList.remove(name); void el.offsetWidth; el.classList.add(name); };
 // The largest size that fits the space the scene leaves for it
 function fit(el, sizes, room) {
@@ -32,105 +33,104 @@ function centre(el) {
   el.style.translate = `${(all - ink.actualBoundingBoxRight + ink.actualBoundingBoxLeft) / 2}px`;
 }
 const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
-// The caption's window hugs its words: balanced lines are often shorter than the space they were given
+// The caption's window is always as wide. Only a long sentence gets smaller letters
 function refit(scene) {
   const el = $("caption"), bare = scene === "idle" || root.classList.contains("shut");
-  el.style.width = "";
   if (scene === "idle") { el.style.fontSize = ""; return; }
-  fit(el, bare ? [3, 2.7, 2.4] : [2.7, 2.4, 2.1, 1.9], bare ? 14.6 : 11.6);
-  if (bare || !el.textContent) return;
-  const words = document.createRange(), pad = getComputedStyle(el);
-  words.selectNodeContents(el);
-  el.style.width = Math.ceil(words.getBoundingClientRect().width + parseFloat(pad.paddingLeft) + parseFloat(pad.paddingRight) + 1) + "px";
+  fit(el, [2.5, 2.1, 1.9], bare ? 12.6 : scene === "rest" ? 8.8 : scene === "learn" ? 17.6 : 21);
 }
-const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: () => "Paused" };
-const CLEAR = "Clear space around you", BY = (alone, chair) => !alone ? "Helper to one side" : chair ? "Chair within reach" : CLEAR;
-const HOLD = "Hand on your chair";
-const FACTS = (alone, hold, chair) => ({
-  chair_stand: ["30 seconds", "In your chair", "As many as you can"], five_stand: ["Five times", "In your chair", "As fast as feels safe"],
-  tug: ["One time", BY(alone, chair), "Your normal pace"], arm_raise: ["One time", hold ? "In your chair" : chair ? "Sitting or standing" : "Standing"],
-  balance: [alone || hold ? "Three ways to stand" : "Four ways to stand", "10 seconds each", hold ? HOLD : BY(alone, chair)], turn: ["Once each way", BY(alone, chair), "No hurry"],
-  reach: ["Three tries", alone ? BY(alone, chair) : "Helper behind you", "Feet stay still"], step_test: ["1 minute", "Rest any time", chair ? "Hold on if needed" : "Your own pace"],
-  dual_task: ["Twice, 30 seconds each", "Your own pace"], easy_stand: ["Five times", "In your chair", "Push with your hands"],
-  heel_raise: ["Ten times", hold ? HOLD : chair ? "Chair within reach" : BY(alone, chair)], side_step: [hold ? "Five times each side" : "Ten times", hold ? HOLD : "Space on both sides"],
-  back_step: ["Ten times", BY(alone, chair), "Clear floor behind you"], short_march: ["45 seconds", HOLD, "Stop any time"] });
-// What to have beside them stands out
-const LOUD = [CLEAR, "Chair within reach", "Helper to one side", "Helper behind you", "Hand on your chair"];
+// Words from Renou, or from the title: never the same thing twice
+const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: s => s.why_paused === "covered" ? "Open the camera cover" : "Paused" };
 for (const cap of document.querySelectorAll("#who .cap")) cap.append(mark(cap.classList.contains("space") ? "space" : "more"));
-const SAME = { go: 1, done: 1 }, HELPERS = ["foot"];      // said by the helper; there's no button for it
+const SAME = { go: 1, done: 1, ask: 1 }, SAID = ["foot", "chair", "free"];      // only said, there's no button: by the helper, or to change over to the chair
+const NAMED = ["idle", "results", "ask", "paused", "rest", "where", "help", "check", "who", "health", "uncover", "cover"];      // a moment to read, so each button has its words beside it
 
 function words(s) {
   const p = before, scene = s.scene;
   root.dataset.scene = scene; root.dataset.step = s.step;
-  const shut = scene === "who" || scene === "uncover" || scene === "cover" || (scene === "paused" && s.why_paused === "covered");
-  root.className = shut ? "shut" : "";
+  const shut = scene === "who" || scene === "health" || scene === "uncover" || scene === "cover" || scene === "where" || (scene === "paused" && s.why_paused === "covered");
+  root.classList.toggle("shut", shut);
+  root.dataset.look = scene === "go" && s.moving ? "dark" : "light";
   document.querySelector("#lens .eye").classList.toggle("open", !s.covered);
-  put($("title"), (TITLES[scene] || (() => s.title))());
+  put($("title"), (TITLES[scene] || (() => s.title))(s));
   let caption = s.caption;
   if (scene === "idle") caption = s.wake ? `Say “${s.wake}”` : "Press the button";
   if (scene === "setup" && s.hint) caption = s.hint;        // one thing at a time: what to fix, or "hold still"
-  if (scene === "paused" && s.why_paused !== "helper") caption = s.why_paused === "covered" ? "Uncover the camera to start this part again." : "Take your time. We’ll start this part again.";
   // Not twice: "Ready?" is in the dial, and "Is someone with you?" is the title
-  if (scene === "ready" || scene === "who" && s.button) caption = "";
-  put($("hint"), scene === "idle" ? "A few gentle movements, to see how you’re doing." : scene === "go" ? s.hint : "");
+  if (["ready", "check", "help", "health"].includes(scene) || scene === "who" && s.button) caption = "";
+  put($("hint"), ["idle", "go"].includes(scene) ? s.hint : "");
   const mic = s.commanding && (s.button || s.small.length);
   put($("camera").lastElementChild, s.covered ? (mic ? "Camera covered, mic on" : "Camera covered") : mic ? "Camera, mic on" : "Camera on");
   $("camera").classList.toggle("on", !s.covered);
 
-  const rail = JSON.stringify(s.rail), at = s.rail.findIndex(r => r[1] === "now");
-  if (rail !== p.rail) $("rail").replaceChildren(...s.rail.map(([name, state]) => make("li", state, `${name}: ${state}`)));
-  put($("where"), at < 0 ? "" : `${at + 1} of ${s.rail.length}`);
+  const at = s.rail.findIndex(r => r[1] === "now");
+  put($("where"), at < 0 || $("hint").textContent ? "" : `Exercise ${at + 1} of ${s.rail.length}`);
 
-  // Inside the dial: a number, or a word. While balancing, the middle is needed for the dot
-  const counting = ["go", "done", "rest", "ask"].includes(scene), dot = scene === "go" && s.step === "balance", going = scene === "go" && s.since_go < .9 && !["balance", "turn", "reach"].includes(s.step);
-  const big = scene === "ready" ? "Ready" : going ? "Go" : counting && !dot ? s.big : "", word = /[a-z]/i.test(big);
+  // Inside the dial: a number, or a word. The one that says to begin fills it, and turns the whole dial over
+  const counting = ["go", "done", "rest", "ask"].includes(scene), going = scene === "go" && s.go && s.go[1] < 1.5;
+  const big = scene === "ready" ? "Ready" : going ? s.go[0] : scene === "rest" ? "Rest" : counting ? s.big : "", word = /[a-z]/i.test(big);
+  $("dial").classList.toggle("go", !!going);
   $("count").classList.toggle("none", !big);
   if (put($("big"), big)) {
     $("big").classList.toggle("long", big.length > 2 && !word); $("big").classList.toggle("word", word);
     centre($("big"));
     if (scene === "go" && p.scene === "go" && ["stands", "of 5", "of 10", "steps"].includes(s.unit) && +big > 0) { replay($("big"), "pop"); if (s.unit !== "steps") tone([523], 0, .13); }
   }
-  put($("unit"), word ? "" : scene === "rest" ? "seconds" : big && !big.endsWith("°") ? s.unit : "");
-  put($("clock"), going || scene === "paused" ? "" : dot && s.big ? `${s.big} s` : s.clock);
+  put($("unit"), word ? "" : big && !big.endsWith("°") ? s.unit : "");
+  put($("clock"), going || scene === "paused" ? "" : s.clock);
   $("count").classList.toggle("timed", !!$("clock").textContent);
   $("about").hidden = !(s.about && big && !word);
 
-  const facts = scene === "learn" ? FACTS(s.alone, s.hold, s.chair)[s.step] || [] : [];
-  if (facts.join() !== p.facts) $("facts").replaceChildren(...facts.map(f => make("li", LOUD.includes(f) ? "loud" : "", f)));
-
-  // What can be done now: marks only, the same as on Renou's buttons. Where there's time to read, what to say is spelled out
-  const ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake, s.assisted]);
+  // What can be done now: the same marks as on Renou's buttons, with the words to say beside them when there's time to read.
+  // During a movement it's the marks alone, and the first exercise says what they're called
+  const first = scene === "learn" && at === 0, ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake, s.assisted, first]);
   if (ways !== p.ways) {
-    const pressable = [s.button, ...s.small].filter(b => b && !HELPERS.includes(b[1]) && !(scene === "who" && b[1] !== "end"));    // the two answers are on the cards
-    const quoted = (scene === "who" && s.button ? [s.button, s.small[0]] : pressable).map(b => `“${b[0]}”`), named = scene === "idle" || scene === "results";
-    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : s.commanding && ["who", "uncover", "learn", "ask", "paused", "rest"].includes(scene) ? "Say " + quoted.join(", ").replace(/, ([^,]*)$/, " or $1") : "");
-    $("ways").className = named ? "named" : "";
+    const onCards = ["who", "check", "health"].includes(scene), named = NAMED.includes(scene);
+    const pressable = [s.button, ...s.small].filter(b => b && !SAID.includes(b[1]) && !(onCards && b[1] !== "end"));
+    // Always in the same order as on Renou. In a list Finish comes last, apart from the rest
+    const order = named ? ["space", "skip", "more", "end"] : ["end", "space", "skip", "more"];
+    pressable.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]));
+    const list = labels => labels.map(b => `“${b}”`).join(", ").replace(/, ([^,]*)$/, " or $1");
+    const change = s.small.filter(b => ["chair", "free"].includes(b[1])).map(b => b[0]);
+    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : !s.commanding ? "" : change.length ? `You can also say ${list(change)}`
+      : scene === "who" && !s.button ? "" : ["uncover", "check", "health"].includes(scene) || !s.button ? "" : named ? "Say it, or press it" : first ? "Say " + list([...pressable.map(b => b[0]).filter(b => b !== "Finish"), "Say that again"]) : "");
+    $("ways").className = $("panel").className = named ? "named" : "";
     $("ways").replaceChildren(...pressable.map(([label, key]) => {
       const li = make("li", key), cap = make("i", "cap " + key);
-      cap.append(mark(named || key !== "space" ? key : label === "Pause" ? "pause" : "play"));
-      li.append(cap); named ? li.append(scene === "idle" ? "on Renou" : label) : li.setAttribute("aria-label", label);
+      cap.append(mark(key));
+      li.append(cap); named ? li.append(scene === "idle" && key === "space" ? "on Renou" : curl(label)) : key === "more" ? li.append(curl(label)) : li.setAttribute("aria-label", label);
       return li;
     }));
-    const theirs = s.commanding ? s.small.filter(b => HELPERS.includes(b[1])).map(b => `“${b[0]}”`) : [];
-    put($("helper"), [s.assisted ? "Assisted" : "", theirs.length ? "Helper: say " + theirs.join(" or ") : ""].filter(Boolean).join(". "));
+    const theirs = s.commanding ? s.small.filter(b => b[1] === "foot").map(b => `“${b[0]}”`) : [];
+    put($("helper"), [s.assisted ? "With a hand" : "", theirs.length ? "Someone else can say " + theirs.join(" or ") : ""].filter(Boolean).join(". "));
   }
+  if (scene !== p.scene || caption !== p.caption || s.moving !== p.moving) sideways(s, p.scene);
   if (put($("caption"), caption) || scene !== p.scene || ways !== p.ways) { refit(scene); if (caption !== p.caption) replay($("caption"), "new"); }
+  care(s, scene, p);
   const rows = JSON.stringify(s.rows || []);
   if (rows !== p.rows) {
     $("rows").replaceChildren(...(s.rows || []).map(row));
-    $("note").replaceChildren(...((s.rows || []).some(r => r[3]) ? ["Results in bold are worth discussing with your doctor. "] : []), "Measured at home. Not a diagnosis.");
-    const day = o => new Date().toLocaleDateString("en-GB", o);
-    put($("day"), day({ weekday: "long" }) + "\n" + day({ day: "numeric", month: "long" }));
+    $("note").replaceChildren(...((s.rows || []).some(r => r[3]) ? [make("b", "", "Bold"), ": worth showing your doctor. "] : ["Measured at home. "]), "Not a diagnosis.");
+    put($("day"), new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }));
+  }
+  if (scene === "results" && s.summary) {
+    // Something that happened comes before anything they did, and what they did goes under it
+    const cut = s.summary.event.indexOf(". ") + 1, what = s.summary.event.slice(0, cut), so = s.summary.event.slice(cut + 1);
+    put($("results").querySelector("h1"), what || s.summary.did); put($("better"), what ? so : s.summary.better);
+    const dose = s.summary.practise.indexOf(". ") + 1 || 999;
+    if (before.practise !== s.summary.practise) $("practise").replaceChildren(s.summary.practise.slice(0, dose), ...(dose < 999 ? [make("small", "", s.summary.practise.slice(dose + 1))] : [])); $("todo").hidden = !s.summary.practise; put($("again"), s.summary.when);
+    $("results").classList.toggle("sending", !!s.square); $("results").classList.toggle("short", !s.summary.practise && (s.summary.better || "").length < 45);
+    if (s.square) drawSquare(s.square);
   }
 
-  if (p.last !== undefined && s.last[0] !== p.last && s.last[2]) { put($("heard"), `“${s.last[2]}”`); replay($("heard"), "show"); }
+  if (p.last !== undefined && s.last[0] !== p.last && s.last[2]) { put($("heard"), s.last[1] === "unclear" ? s.last[2] : `“${s.last[2]}”`); replay($("heard"), "show"); }
 
-  const part = s.step + (s.live.stage ?? "") + (["learn", "rest"].includes(scene) ? scene : "");
+  const part = s.step + (s.live.stage ?? "") + (["learn", "rest", "go", "ask"].includes(scene) ? scene : "");
   if (part !== p.part) demoFrom = performance.now();
   // What the picture shows: a clock, the camera's cover or the person. It fades in when that changes
   if (scene === "who" && p.asks !== s.step) {
     $("who").classList.remove("new", "chosen"); replay($("who"), "new");
-    [...$("who").querySelectorAll("p")].forEach((words, i) => put(words.lastElementChild, s.cards[i]));
+    [...$("who").querySelectorAll("p")].forEach((words, i) => { put(words.lastElementChild, s.cards[i]); words.nextElementSibling.innerText = s.about_cards[i].replace("|", "\n"); });
   }
   $("who").classList.toggle("chosen", scene === "who" && s.picked != null);
   $("who").dataset.picked = s.picked;
@@ -138,19 +138,54 @@ function words(s) {
   if (shows !== p.shows) replay($("view"), "new");
   if (p.scene && p.scene !== scene) {
     reset();
-    if (scene === "done") tone([392, 523, 659]);
+    if (scene === "done" && s.complete && p.scene === "go") tone([392, 523, 659]);
+    if (scene === "check") tone([440, 440], .3);
     if (scene === "setup" && p.scene === "uncover") tone([440, 587]);
     if (scene === "idle") view = panX = null;
   }
   const holds = (s.live.holds || []).length;
   if (scene === "go" && SAME[p.scene] && holds > p.holds) tone([523, 659]);
-  before = { scene, caption, shows, rail, ways, rows, part, holds, last: s.last[0], facts: facts.join(), asks: scene === "who" ? s.step : null };
+  before = { practise: scene === "results" && s.summary ? s.summary.practise : null, scene, caption, moving: s.moving, shows, ways, rows, part, holds, last: s.last[0], asks: scene === "who" ? s.step : null };
+}
+
+// The dial and the words go beside the person, never over them: if they're standing on the left, the two sides change places.
+// It's settled before they begin. Nothing jumps across the screen while they're moving, or while they're reading
+function sideways(s, from) {
+  const still = ["ready", "go", "done", "ask"];
+  if (root.classList.contains("shut") || ["idle", "results"].includes(s.scene)) { root.classList.remove("flip"); return; }
+  const walking = s.step === "side_step" && s.scene === "go" && !s.moving;             // going round to the other side of the chair
+  if (still.includes(s.scene) && still.includes(from) && !walking) return;
+  const kp = (s.kp || []).filter(seen), T = torso(s.kp || []);
+  if (!kp.length || !picture) return;
+  const w = $("view").clientWidth, k = $("view").clientHeight, ox = pan(s, k, w), side = 30 * rem();
+  const xs = kp.map(p => ox + (s.mirror ? s.aspect - p[0] : p[0]) * k), wide = .15 * (T || 0) * k;
+  const left = Math.max(side - Math.min(...xs) + wide, 0), right = Math.max(Math.max(...xs) + wide - (w - side), 0), now = root.classList.contains("flip");
+  root.classList.toggle("flip", now ? right <= left + rem() : left > right + rem());
+}
+// "Are you all right?" and what to do if not. It's the only thing on the screen, large enough to read from the floor
+function care(s, scene, p) {
+  if (!["check", "help", "health"].includes(scene)) return;
+  const box = $("care"), [first, how, not] = scene === "help" ? s.help : [s.caption, s.also, ""];
+  put(box.querySelector("h1"), first); put(box.querySelector("p"), how); put(box.querySelector("small"), not);
+  box.querySelector("ul").hidden = scene === "health" && !s.cards.length;
+  if (scene !== p.scene) box.querySelector("ul").replaceChildren(...(scene === "check" ? [s.button, s.small[0]] : scene === "health" ? [["Yes", "space"], ["No", "more"]] : []).map(([label, key]) => {
+    const li = make("li", key), cap = make("i", "cap " + key); cap.append(mark(key)); li.append(cap, make("span", "", curl(label))); return li;
+  }));
+}
+// Each little square is a whole number of pixels, or a phone has trouble with it
+function drawSquare(rows) {
+  const c = $("square"), g = c.getContext("2d"), n = rows.length + 8, d = devicePixelRatio || 1, z = Math.floor(31 * rem() * d / n), key = rows.join() + z;
+  if (c.dataset.key === key) return;
+  c.dataset.key = key; c.width = c.height = n * z; c.style.width = c.style.height = n * z / d + "px";
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, n * z, n * z); g.fillStyle = "#3f3734";
+  rows.forEach((row, y) => [...row].forEach((v, x) => v === "1" && g.fillRect((x + 4) * z, (y + 4) * z, z, z)));
 }
 
 function row([label, value, note, discuss, trend], i) {
-  const li = make("li", value === "skipped" ? "skipped" : discuss ? "discuss" : "");
+  const li = make("li", value === "skipped" ? "skipped" : discuss ? "discuss" : ""); li.classList.toggle("trend", trend.length > 1);
   li.style.animationDelay = i * 90 + "ms";
-  li.append(make("span", "", label), make("b", "", value));
+  const number = make("b"); number.append(...(value.includes("   ") ? value.split(/ {3,}/).map(v => make("i", "", v)) : [value]));      // left and right each have a column
+  li.append(make("span", "", label), number);
   const box = document.createElement("div"); li.append(box);
   if (trend.length > 1) {
     const lo = Math.min(...trend), hi = Math.max(...trend), at = trend.map((v, k) => [4 + 92 * k / (trend.length - 1), hi === lo ? 13 : 23 - 20 * (v - lo) / (hi - lo)]);
@@ -178,9 +213,31 @@ const BONES = [[11, 12], [23, 24], [11, 13], [13, 15], [12, 14], [14, 16], [11, 
 let panX = null, shown = [], theirs = [], held = 0, holdAt = null;
 function pan(s, k, w) {
   const xs = [11, 12, 15, 16, 23, 24].map(i => s.kp?.[i]).filter(seen).map(p => s.mirror ? s.aspect - p[0] : p[0]);
-  if (xs.length) { const to = (Math.min(...xs) + Math.max(...xs)) / 2; if (panX === null) panX = to; if (Math.abs(to - panX) > .06) panX += (to - panX) * (1 - Math.exp(-tick / .7)); }
+  if (s.scene === "fit") panX = s.aspect / 2;               // the outline is in the middle of the picture, so that stays put
+  else if (xs.length) { const to = (Math.min(...xs) + Math.max(...xs)) / 2; if (panX === null) panX = to; if (Math.abs(to - panX) > .06) panX += (to - panX) * (1 - Math.exp(-tick / .7)); }
   const wide = k * s.aspect;
   return wide <= w ? (w - wide) / 2 : clamp(w / 2 - (panX ?? s.aspect / 2) * k, w - wide, 0);
+}
+// While finding a place for Renou: the shape to stand or sit in, from head to feet, as Renou would see someone in the right
+// place. A figure in one colour, made a little fatter, with the figure cut out
+const shapes = {}, FLOOR = .955, TALL = .74;           // where its feet are and how tall it is, in picture heights
+function drawOutline(g, w, h, pose, fits) {
+  const key = [pose, fits, w, h].join();
+  if (!shapes[key]) {
+    const solid = document.createElement("canvas"), ring = document.createElement("canvas"), d = devicePixelRatio || 1;
+    for (const c of [solid, ring]) { c.width = w * d; c.height = h * d; }
+    const a = solid.getContext("2d"), b = ring.getContext("2d"), u = h * TALL, wide = rem() * .32 * d;
+    a.setTransform(d, 0, 0, d, 0, 0);
+    wear(Array(13).fill(fits ? "#70d3e4" : "#ffffff"));
+    const apart = pose === "sit" ? .1 : .07, feet = [[apart, .04, 0], [-apart, .04, 0]], j = pose === "sit" ? body({ hip: [0, .30, SEAT], raise: [14, 14], feet }) : body({ raise: pose === "arms" ? [168, 168] : [16, 16], feet });
+    if (pose === "sit") chair(a, p => [w / 2 + p[0] * u * 1.25, h * FLOOR - (p[1] - p[2] * .15) * u], u, 0);
+    paint(a, j, p => [w / 2 + p[0] * u, h * FLOOR - (p[1] - p[2] * .15) * u], u);
+    for (let i = 0; i < 24; i++) b.drawImage(solid, Math.cos(i * TURN / 24) * wide * 2.4, Math.sin(i * TURN / 24) * wide * 2.4);
+    b.globalCompositeOperation = "destination-out";
+    for (let i = 0; i < 24; i++) b.drawImage(solid, Math.cos(i * TURN / 24) * wide * 1.2, Math.sin(i * TURN / 24) * wide * 1.2);
+    shapes[key] = ring;
+  }
+  g.drawImage(shapes[key], 0, 0, w, h);
 }
 function drawView(s) {
   const [g, w, h] = sized($("view")), flip = x => s.mirror ? s.aspect - x : x;
@@ -195,6 +252,7 @@ function drawView(s) {
   theirs = s.other ? skeleton(g, at, s.other, theirs, k, "#b0a59e", .75) : [];
   shown = s.kp ? skeleton(g, at, s.kp, shown, k, "#ffffff", 1) : [];
   drawHold(g, s, at, (torso(s.kp || s.other || []) || .2) * k);
+  if (s.scene === "fit" && s.live.outline) drawOutline(g, w, h, s.live.outline, s.live.fits);
   if (!s.kp) return;
   makeWay(s, at);
   if (s.guide_y != null) kneeLine(g, w, s.guide_y * k);
@@ -228,7 +286,7 @@ function makeWay(s, at) {
   const box = $("what"), r = box.getBoundingClientRect(), v = $("view").getBoundingClientRect(), gap = 1.2 * rem();
   // The head is a bit above the shoulders: side on, the face itself is often not tracked
   const parts = [...[15, 16].map(i => s.kp[i]), ...[11, 12].map(i => s.kp[i] && [s.kp[i][0], s.kp[i][1] - .5 * torso(s.kp), s.kp[i][2]])];
-  const behind = s.scene === "go" && parts.some(p => { if (!seen(p)) return false; const [x, y] = at(p); return x + v.left > r.left - gap && x + v.left < r.right + gap && y + v.top < r.bottom + gap; });
+  const behind = parts.some(p => { if (!seen(p)) return false; const [x, y] = at(p); return x + v.left > r.left - gap && x + v.left < r.right + gap && y + v.top < r.bottom + gap; });
   if (behind) hidden = last + 900;                    // and waits a moment before coming back, so it doesn't flicker
   box.classList.toggle("aside", last < hidden);
 }
@@ -279,22 +337,25 @@ function drawBody(g, w, h, s, flip) {
   wear(PERSON);
   paint(g, j, at, j.torso * k / .30);
   drawHold(g, s, p => at([flip(p[0]), p[1]]), j.torso * k);
+  if (s.scene === "fit" && s.live.outline) drawOutline(g, w, h, s.live.outline, s.live.fits);
   if (s.guide_y != null) kneeLine(g, w, at([0, s.guide_y])[1]);
 }
 
-const dark = scene => ["ready", "go", "done", "paused"].includes(scene);
+// Frozen in one pose: how to start, or how to stay
+const HELD_AT = { start: () => 0, end: s => s.step === "meet" ? 2 : 3 };
 // The coach shows the movement large while it's explained, then from inside the dial until there's something to measure
-const coaching = s => ["setup", "place"].includes(s.scene) || (s.scene === "go" && (s.step === "reach" ? s.live.sub !== "reach" : s.step === "turn" && s.live.angle === undefined));
+const coaching = s => ["setup", "place", "fit"].includes(s.scene) || (["ask", "done"].includes(s.scene) && !s.big && !s.complete) || (s.scene === "go" && (s.step === "reach" ? s.live.sub !== "reach" : s.step === "turn" && s.live.angle === undefined));
 
 let last = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   tick = Math.min((now - last) / 1000, .1); last = now;
   if (!S) return;
-  const scene = S.scene, bare = scene === "idle" || root.classList.contains("shut") || scene === "results", coach = (g, w, h, name, small) => drawDemo(g, w, h, name, Math.max(now - demoFrom, 0) / 1000, S.live.stage || 0, dark(scene) ? ON_DARK : ON_LIGHT, css("--line"), small, S.hold);
+  const scene = S.scene, bare = scene === "idle" || root.classList.contains("shut") || scene === "results", coach = (g, w, h, name, small) => drawDemo(g, w, h, name, HELD_AT[S.pose] ? HELD_AT[S.pose](S) : Math.max(now - demoFrom, 0) / 1000, S.live.stage || 0, root.dataset.look === "dark", css("--line"), { small, hold: S.hold, near: S.chair && !S.hold, still: !!HELD_AT[S.pose] });
   if (scene === "idle") { const [g, w, h] = sized($("view")); drawClock(g, w, h); }
   if (scene !== "idle" && scene !== "results") suitButtons();
-  if (scene === "who") for (const [id, two] of [["me", false], ["us", true]]) { const [g, w, h] = sized($(id)); (S.step === "support" ? drawSupport : drawWho)(g, w, h, two, now / 1000, css("--line"), S.chair); }
+  if (scene === "where") { const [g, w, h] = sized($("spot")); drawPlace(g, w, h, css("--line"), rem()); }
+  if (scene === "who") for (const [id, two] of [["me", false], ["us", true]]) { const [g, w, h] = sized($(id)); ({ support: drawSupport, seated: drawSeated, doctor: (g, w, h, two, t, shade) => two ? drawSeated(g, w, h, false, t, shade) : drawWho(g, w, h, false, t, shade) }[S.step] || drawWho)(g, w, h, two, now / 1000, css("--line")); }
   if (bare) return;
   drawView(S);
   if (scene === "rest") { const [g, w, h] = sized($("coming")); coach(g, w, h, S.next); }
