@@ -249,6 +249,25 @@ def test_the_microphone_is_put_where_it_was_heard(tmp_path):
     assert first == pytest.approx(.5, abs=.03)
 
 
+def test_the_panel_names_the_microphone(tmp_path, monkeypatch):
+    import sounddevice as sd
+
+    class Stream:
+        device = 3
+
+        def __init__(self, **how):
+            pass
+        start = stop = close = lambda self: None
+    monkeypatch.setattr(sd, "InputStream", Stream)
+    monkeypatch.setattr(sd, "query_devices", lambda number: {"name": f"Mic {number}"})
+    tape = T.Tape(folder=tmp_path)
+    tape.start()
+    tape.take("begin")
+    tape.look(Frame(t=0), time.monotonic())
+    assert "Microphone: Mic 3." in tape.status()["note"]
+    tape.close()
+
+
 def test_the_page_says_how_long_ago_it_began(tmp_path):
     tape = T.Tape(mic=False, folder=tmp_path)
     tape.start()

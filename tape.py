@@ -162,7 +162,7 @@ class Tape:
         self.wanted = self.on = False
         self.asked_at = self.t0 = self.heard_at = 0.0
         self.about = "Records this window, the camera and the microphone, all on this Mac." if mic else "Records this window and the camera, all on this Mac."
-        self.note, self.trouble = self.about, ""
+        self.note, self.trouble, self.mic_name = self.about, "", ""
         self.folder = self.saved = None
         self.screen = self.mic = self.mic_in = self.voice_track = self.film = self.body = None
         self.opened = False            # the camera and the microphone too: that's done by the main loop
@@ -196,7 +196,7 @@ class Tape:
         """For the pages."""
         with self.lock:
             s = int(time.monotonic() - self.t0) if self.on else 0
-            note = self.trouble or self.about if self.on else self.note
+            note = self.trouble or f"{self.about}{self.mic_name}" if self.on else self.note
             return {"wanted": self.wanted, "on": self.on, "number": self.number, "s": s, "note": note,
                     "saved": bool(self.saved), "stopping": self.on and not self.wanted}
 
@@ -293,6 +293,9 @@ class Tape:
             import sounddevice as sd
             self.mic_in = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", callback=self._heard)
             self.mic_in.start()
+            # Whichever the Mac has chosen. Earphones hardly hear the room, and that shouldn't come as a surprise afterwards
+            self.mic_name = f" Microphone: {sd.query_devices(self.mic_in.device)['name']}."
+            print(self.mic_name.strip())
         except Exception as e:
             self.mic_in, self.trouble = None, "The microphone isn't being recorded: it couldn't be opened."
             print(f"{self.trouble} ({e})")

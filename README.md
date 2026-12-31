@@ -189,7 +189,9 @@ Each recording is in `recordings/MM-DD-YYYY/`, in a folder named after the time 
 - Renou doesn't say "never video or sound" in test mode, because that wouldn't be true. Nothing on the TV shows that it's recording, so **tell whoever is in the picture, and ask before sharing**.
 - Results go to `recordings/results/`, so test runs don't change anyone's session number or levels. That also means `P01` starts from session 1 here.
 - If Terminal is closed or something crashes halfway, the next start in test mode finishes that recording.
+- macOS may flash a question about recording the screen. Chrome asks for it, but it isn't needed: recording worked with it turned down.
 - It needs Chrome or Edge, and `pip install -r requirements.txt` once more for `av`, which makes the videos.
+- **Take off your AirPods, or disconnect them.** The recording, and Renou itself, use the microphone chosen in System Settings → Sound, and earphones hardly hear the room. The panel says which one it is.
 - The microphone also hears Renou through the loudspeaker, so its voice can sound a little hollow in `renou.mp4`.
 - With `--sim` there's no camera or microphone, so only the window is recorded. `--no-mic` leaves the microphone out.
 
@@ -319,7 +321,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 368 tests:
+`python -m pytest tests -q` runs 369 tests:
 
 - `test_screen.py` (35): the TV, buttons, voice and commands
 - `test_steady.py` (7): the steadying
@@ -330,7 +332,7 @@ in the plan without saving video. Delete `runs/` after the build.
 - `test_one_more_minute.py` (14): the offer of another minute
 - `test_unfinished.py` (129): what happens when something isn't finished or someone isn't well, changing about the chair, setting up, results and sending
 - `test_programme.py` (28): sessions that only move on when clicked, what gets harder or easier, and the health questions while setting up
-- `test_tape.py` (14): test mode: everything on one clock, recordings that were cut off, and that none of it happens without `--test`
+- `test_tape.py` (15): test mode: everything on one clock, recordings that were cut off, and that none of it happens without `--test`
 - `test_logic.py` (56): logic, with the simulated person: full sessions in both spaces, with and without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay
 
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
@@ -357,7 +359,7 @@ These prove the logic follows its rules, not that it matches real people. The pl
   Renou's own speech. Real older voices, across a room, with the TV talking, will do worse. Test with `voice.py --test-commands`.
 - A command only counts on its own ("skip", not "let's skip this one"), and it's hard to hear one while Renou is talking. The buttons always work.
 - "Foot moved" is acted on up to about a second after it's said, so a foot that moves right at the end of a 10 s hold can be missed.
-- Test mode was checked with the simulated person, made-up camera pictures and Chrome 159. **The real camera and microphone haven't been recorded yet**: make a short one first, and listen to it.
+- Test mode was tried once with the real camera (one minute, 29 pictures a second). Nobody spoke, so **the microphone hasn't been checked with a voice yet**, close by or across a room.
 - The mic is now open during a session, not just while waiting for "hey jarvis". Sound is handled on this Mac and never kept, except in test mode, but tell people. Renou's "Listening" light shows when.
 - The new screen has been checked with the simulated person and with a fake camera feeding the real pose software (30 fps, nobody in
   the picture). It hasn't been tried with a real person, or from 2 m away with older adults.
