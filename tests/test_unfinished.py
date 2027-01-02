@@ -238,7 +238,7 @@ def test_well_done_for_sitting_down_only_when_it_saw_that():
 def test_someone_slow_to_stand_isnt_sent_back():
     class Slow(SimPerson):
         def _towards(self, target, speed=1.2):
-            if target != 1.0 or self.t > 45:
+            if target != 1.0 or self.t > 38:
                 super()._towards(target, speed)
     said = go(Slow(legs_visible=False), ["arm_raise"])[1]
     assert L.UP_WHEN_READY in said and L.NO_RISE not in said and L.SEATED not in said
@@ -447,26 +447,56 @@ def test_a_call_for_help_is_never_taken_for_an_echo():
     assert not V.calls_for_help("skip") and C.HELP_CONFIDENCE < C.COMMAND_CONFIDENCE
 
 
-@pytest.mark.parametrize("name, line", [("uncover", L.UNCOVER_AGAIN), ("cover", L.COVER)])
-def test_the_cover_is_asked_about_twice_at_most(name, line):
-    person, said, begun = SimPerson(legs_visible=False), [], None
-    session, _, _, _ = go(person, ["arm_raise"], until=lambda s: s.step.name == name,
+def test_nobody_is_asked_to_open_or_close_the_cover():
+    """Starting the program is turning Renou on, and its camera opens by itself."""
+    assert not [line for line in L.fixed() if "cover" in line.lower()]
+    for begin in (lambda s: s._begin(), lambda s: s.begin_setup()):
+        session = Session(program=None, count=0)
+        begin(session)
+        assert not {"uncover", "cover"} & {cls.name for cls in session.plan}
+    person, session = SimPerson(legs_visible=False), Session(program=None)
+    assert not person.read(session).covered and session.step.name == "idle"
+    session.update(person.read(session), False, [SPACE])
+    assert session.step.name == "who"                                  # the first thing after Start is the first question
+
+
+def test_what_the_camera_is_for_is_said_before_the_first_question():
+    for count, new in ((0, True), (2, True), (3, False)):
+        session = Session(program=None, count=count)
+        said = session.update(SimPerson(legs_visible=False).read(session), False, [SPACE])
+        assert len(said) == 1 and (L.WATCHING in said[0]) == new and L.split(said[0])[-1] == "Are you on your own today?"
+
+
+def test_a_camera_that_cant_see_from_the_start_says_so():
+    """The Mac's own cover is still shut, say. Nobody was asked about it, so it has to come up by itself."""
+    class Blocked(SimPerson):
+        blocked = True
+
+        def _covered(self, session):
+            return self.blocked
+    person = Blocked(legs_visible=False)
+    session, said, _, _ = go(person, ["arm_raise"], until=lambda s: s.paused == "covered")
+    assert said[-1] == L.SHUT and session.step.name in ("meet", "sit")
+    person.blocked = False
+    for _ in range(int(C.COVER_HOLD_S * 30) + 3):
+        session.update(person.read(session))
+    assert not session.paused
+
+
+def test_the_goodbye_goes_by_itself():
+    person = SimPerson(legs_visible=False)
+    session, said, _, _ = go(person, ["arm_raise"], until=lambda s: s.step.name == "goodbye",
                           act=lambda s, t: [END] if s.step.name == "results" else [])
-    while session.step.name == name:
-        frame = person.read(session)
-        frame.brightness, frame.contrast = (4.0, 2.0) if name == "uncover" else (120.0, 50.0)
-        begun = begun or frame.t
-        said += session.update(frame)
-        assert frame.t - begun < 200
-    asked = [text for text in said if text in (L.UNCOVER, L.UNCOVER_AGAIN, L.COVER)]
-    assert len(asked) <= 2 and line in asked and session.step.name == "idle"
+    begun = session.t
+    while session.step.name == "goodbye":
+        assert not session.update(person.read(session))
+    assert said[-1] == L.GOODBYE and session.step.name == "idle" and session.t - begun == pytest.approx(C.GOODBYE_S, abs=0.2)
 
 
 def test_the_planned_day_is_under_the_clock():
     from datetime import date
-    session, frame = Session(["arm_raise"], program="confident"), SimPerson().read(Session(["arm_raise"], program="confident"))
-    frame.brightness, frame.contrast = 4.0, 2.0
-    say = lambda today: under_the_clock(session, frame, today)          # noqa: E731
+    session = Session(["arm_raise"], program="confident")
+    say = lambda today: under_the_clock(session, today)          # noqa: E731
     assert say(date(2026, 12, 28)) == L.ANY_DAY
     session.planned = date(2026, 12, 30)
     assert say(date(2026, 12, 28)) == "Next time: Wednesday." and say(date(2026, 12, 30)) == L.TODAY
@@ -487,10 +517,10 @@ def running(name, reps=2):
 def test_a_pause_says_so_and_how_to_go_on():
     person = SimPerson(legs_visible=False)
     session, _, _, _ = go(person, ["heel_raise"], until=running("heel_raise"))
-    assert press(session, person, SPACE) == [L.PAUSED] and "carry on" in L.PAUSED and "big button" in L.PAUSED
+    assert press(session, person, SPACE) == [L.PAUSED] and "carry on" in L.PAUSED
 
 
-def test_a_shut_cover_is_mentioned_and_the_big_button_isnt_dead():
+def test_a_blocked_camera_is_mentioned_and_the_big_button_isnt_dead():
     person = SimPerson(cover_at=("heel_raise", 5, 20), legs_visible=False)
     session, said, _, _ = go(person, ["heel_raise"], until=lambda s: s.paused == "covered")
     assert said[-1] == L.SHUT
@@ -637,7 +667,7 @@ def test_not_understood():
     person = SimPerson(legs_visible=False)
     session, _, _, _ = go(person, ["heel_raise"], helper=None, until=lambda s: s.step.name == "who" and s.step.phase == "running")
     said = [session.update(person.read(session), False, [UNCLEAR]) for _ in range(4)]
-    assert said == [[L.UNCLEAR]] * C.UNCLEAR_TIMES + [[]] * 2        # and then it leaves it
+    assert said == [[f"{L.UNCLEAR} {L.YES_OR_NO_AGAIN}"], [f"{L.UNCLEAR} {L.YES_OR_NO_PRESS}"], [], []]        # the buttons are the way out, and then it leaves it
     session, _, _, _ = go(person, ["heel_raise"], until=running("heel_raise"))
     assert session.update(person.read(session), False, [UNCLEAR]) == []        # talking to someone else isn't a wrong answer
 
@@ -700,8 +730,8 @@ def place(person, max_s=240):
                                            ((0.0, 0.6), L.FIT_CLOSER), ((0.0, 1.7), L.FIT_BACK)])
 def test_finding_a_place(picture, line):
     session, said, seen = place(SimPerson(picture=picture, legs_visible=False))
-    assert seen == ["where", "uncover", "fit_stand", "fit_arms", "fit_sit", "fit_voice", *(f"health{i}" for i in range(1, 5)), "cover", "idle"]
-    assert L.VOICE_NOT_HEARD in said and L.COVER_SETUP in said and L.COVER not in said
+    assert seen == ["where", "fit_stand", "fit_arms", "fit_sit", "fit_voice", *(f"health{i}" for i in range(1, 5)), "goodbye", "idle"]
+    assert L.VOICE_NOT_HEARD in said and L.GOODBYE_SETUP in said and L.GOODBYE not in said
     assert L.FIT_DONE in said and (line in said if line else not set(said) & {L.FIT_RIGHT, L.FIT_LEFT, L.FIT_CLOSER, L.FIT_BACK})
     assert not session.sessions_done and not session.results
 
@@ -744,7 +774,7 @@ def test_sending_is_a_choice():
     press(session, person, MORE)
     assert show()["square"] is None
     press(session, person, END)
-    assert session.step.name == "cover"
+    assert session.step.name == "goodbye"
 
 
 # ---- after round four of the reviews: what a physiotherapist would stop for
@@ -769,7 +799,7 @@ def test_feeling_unwell_is_the_end_of_the_day(key, event):
     text = " ".join(said)
     assert L.STOP_HERE in said and list(out)[-1] == "heel_raise" and out["arm_raise"]
     assert L.EVENTS[event] in text and text.index(L.EVENTS[event]) < text.index("You tried")
-    assert "do this again on" not in text and L.PRACTISE_LEAD not in text and L.COVER_LATER in text and L.COVERED not in text and session.planned is None
+    assert "do this again on" not in text and L.PRACTISE_LEAD not in text and L.GOODBYE_LATER in text and L.GOODBYE not in text and session.planned is None
 
 
 @pytest.mark.parametrize("helper", [True, False])
@@ -1018,7 +1048,7 @@ def test_the_doctor_isnt_forgotten(told):
     press(session, person, SPACE if told else MORE)
     while session.step.name == "doctor":
         session.update(person.read(session))
-    assert session.step.name == ("uncover" if told else "idle") and session.unwell == (None if told else "dizzy")
+    assert session.step.name == ("support" if told else "idle") and session.unwell == (None if told else "dizzy")
     if told:
         said = []
         while session.step.name != "support" or session.step.phase != "running":
@@ -1040,7 +1070,7 @@ def test_welcome_back():
     from datetime import date, timedelta
     for days, back in ((3, False), (30, True)):
         person, session, said = SimPerson(), Session(["arm_raise"], last_day=date.today() - timedelta(days=days)), []
-        session.update(person.read(session), False, [SPACE])
+        said += session.update(person.read(session), False, [SPACE])
         while session.step.name != "who" or session.step.phase != "running":
             said += session.update(person.read(session))
         assert (L.WHO_BACK in said) == back
@@ -1057,7 +1087,7 @@ def test_what_only_the_first_times_need():
             keys = []
         said = [text for _, text in voice.said]
         assert (L.DOCTOR_FIRST in said) == first and session.count == count + 1
-        for line in (L.FIRST_TIME, L.UNCOVER_NEW, L.STAND_NEW, L.fill(L.HEELS_DONE_NEW, C.REPS)):
+        for line in (L.FIRST_TIME, L.STAND_NEW, L.fill(L.HEELS_DONE_NEW, C.REPS)):
             assert (line in said) == new
         assert L.STOP_IF in said
 

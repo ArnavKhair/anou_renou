@@ -22,7 +22,7 @@ listen("words", s => {
   $("gone").hidden = !!s;
   if (!s) return;
   root.dataset.scene = s.scene;
-  // A light round each button shows it does something right now. The big one glows gently while Renou waits
+  // A light round each button shows it does something right now. The big one glows gently while Renou waits, and quickly while it hears someone
   const now = Object.fromEntries([s.button, ...s.small].filter(Boolean).map(([label, key]) => [key, label]));
   for (const key in caps) caps[key].parentElement.classList.toggle("lit", key in now);
   document.querySelector("#renou .eye").classList.toggle("open", !s.covered);
@@ -50,15 +50,16 @@ listen("words", s => {
 
   const idle = s.scene === "idle", hearing = idle ? !!s.wake : s.commanding && Object.keys(now).length > 0;
   $("mic").classList.toggle("on", hearing);
-  $("mic").lastElementChild.textContent = hearing ? "Listening" : "Mic off";
-  const words = !hearing ? [] : idle ? [s.wake] : Object.values(now);
+  $("mic").lastElementChild.textContent = !hearing ? "Mic off" : s.hearing ? "Hearing you" : "Listening";
+  root.classList.toggle("hearing", hearing && !!s.hearing);
+  const words = !hearing ? [] : idle ? [s.wake] : [...Object.values(now), "What can I say"];
   if (words.join() !== was.words) $("say").querySelector("ul").replaceChildren(...words.map(w => {
     const li = make("li"), b = make("button", "", `“${w}”`);
     b.onclick = () => { b.blur(); send("said", w.toLowerCase()); };
     li.append(b); return li;
   }));
   $("say").classList.toggle("none", !words.length);
-  $("say").querySelector("p").textContent = s.sim ? "Simulation: click one to pretend to say it." : "Say it out loud, or click to try it.";
+  $("say").querySelector("p").textContent = s.sim ? "Simulation: click one to pretend to say it." : "Say it, or something like it. Clicking one does the same.";
 
   // Whatever pressed it, the button on screen goes down: a click, a key, or later the real one
   if (was.last !== undefined && s.last[0] !== was.last && !s.last[2] && caps[s.last[1]]) {

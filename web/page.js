@@ -36,19 +36,23 @@ const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize
 // The caption's window is always as wide. Only a long sentence gets smaller letters
 function refit(scene) {
   const el = $("caption"), bare = scene === "idle" || root.classList.contains("shut");
+  el.style.top = "";
   if (scene === "idle") { el.style.fontSize = ""; return; }
-  fit(el, [2.5, 2.1, 1.9], bare ? 12.6 : scene === "rest" ? 8.8 : scene === "learn" ? 17.6 : 21);
+  // Without the camera the title is large, and may be one line or three: the words go under it, wherever it ends
+  const under = $("what").offsetTop + $("what").offsetHeight + 1.4 * rem();
+  if (bare) el.style.top = under / rem() + "rem";
+  fit(el, [2.5, 2.1, 1.9], bare ? 31.6 - under / rem() : scene === "rest" ? 8.8 : scene === "learn" ? 17.6 : 21);
 }
 // Words from Renou, or from the title: never the same thing twice
-const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: s => s.why_paused === "covered" ? "Open the camera cover" : "Paused" };
+const TITLES = { idle: () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; }, paused: s => s.why_paused === "covered" ? "I can’t see you" : "Paused" };
 for (const cap of document.querySelectorAll("#who .cap")) cap.append(mark(cap.classList.contains("space") ? "space" : "more"));
 const SAME = { go: 1, done: 1, ask: 1 }, SAID = ["foot", "chair", "free"];      // only said, there's no button: by the helper, or to change over to the chair
-const NAMED = ["idle", "results", "ask", "paused", "rest", "where", "help", "check", "who", "health", "uncover", "cover"];      // a moment to read, so each button has its words beside it
+const NAMED = ["idle", "results", "ask", "paused", "rest", "where", "help", "check", "who", "health", "goodbye"];      // a moment to read, so each button has its words beside it
 
 function words(s) {
   const p = before, scene = s.scene;
   root.dataset.scene = scene; root.dataset.step = s.step;
-  const shut = scene === "who" || scene === "health" || scene === "uncover" || scene === "cover" || scene === "where" || (scene === "paused" && s.why_paused === "covered");
+  const shut = scene === "who" || scene === "health" || scene === "goodbye" || scene === "where" || (scene === "paused" && s.why_paused === "covered");
   root.classList.toggle("shut", shut);
   root.dataset.look = scene === "go" && s.moving ? "dark" : "light";
   document.querySelector("#lens .eye").classList.toggle("open", !s.covered);
@@ -72,7 +76,7 @@ function words(s) {
   $("dial").classList.toggle("go", !!going);
   $("count").classList.toggle("none", !big);
   if (put($("big"), big)) {
-    $("big").classList.toggle("long", big.length > 2 && !word); $("big").classList.toggle("word", word);
+    $("big").classList.toggle("long", big.length > 2 && !word); $("big").classList.toggle("word", word); $("big").classList.toggle("wide", word && big.length > 3);
     centre($("big"));
     if (scene === "go" && p.scene === "go" && ["stands", "of 5", "of 10", "steps"].includes(s.unit) && +big > 0) { replay($("big"), "pop"); if (s.unit !== "steps") tone([523], 0, .13); }
   }
@@ -81,29 +85,34 @@ function words(s) {
   $("count").classList.toggle("timed", !!$("clock").textContent);
   $("about").hidden = !(s.about && big && !word);
 
-  // What can be done now: the same marks as on Renou's buttons, with the words to say beside them when there's time to read.
-  // During a movement it's the marks alone, and the first exercise says what they're called
+  // What can be done now. It's what to say, in quotes, and where there's time to read, small beside it, which button does the same.
+  // Without a microphone it's the other way round: the marks on Renou's buttons, and the words only to tell them apart
   const first = scene === "learn" && at === 0, ways = JSON.stringify([scene, s.button, s.small, s.commanding, s.wake, s.assisted, first]);
   if (ways !== p.ways) {
     const onCards = ["who", "check", "health"].includes(scene), named = NAMED.includes(scene);
-    const pressable = [s.button, ...s.small].filter(b => b && !SAID.includes(b[1]) && !(onCards && b[1] !== "end"));
+    const talk = s.commanding && scene !== "idle";
+    root.classList.toggle("talk", talk);
+    // While they're moving only what's needed then. "Finish" can still be said, and its button still works
+    const pressable = [s.button, ...s.small].filter(b => b && (talk ? b[1] !== "foot" && (named || b[1] !== "end") : !SAID.includes(b[1])) && !(onCards && b[1] !== "end"));
     // Always in the same order as on Renou. In a list Finish comes last, apart from the rest
-    const order = named ? ["space", "skip", "more", "end"] : ["end", "space", "skip", "more"];
+    const order = named ? ["space", "chair", "free", "skip", "more", "end"] : ["end", "space", "skip", "more"];
     pressable.sort((a, b) => order.indexOf(a[1]) - order.indexOf(b[1]));
     const list = labels => labels.map(b => `“${b}”`).join(", ").replace(/, ([^,]*)$/, " or $1");
-    const change = s.small.filter(b => ["chair", "free"].includes(b[1])).map(b => b[0]);
-    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : !s.commanding ? "" : change.length ? `You can also say ${list(change)}`
-      : scene === "who" && !s.button ? "" : ["uncover", "check", "health"].includes(scene) || !s.button ? "" : named ? "Say it, or press it" : first ? "Say " + list([...pressable.map(b => b[0]).filter(b => b !== "Finish"), "Say that again"]) : "");
+    put($("how"), !pressable.length ? "" : scene === "idle" ? (s.wake ? "or press" : "") : !s.commanding ? "" : onCards ? (s.button ? "Listening" : "")
+      : !s.button ? "" : named ? "Say" : first ? "You can also say " + list(["Say that again", "What can I say"]) : "");
     $("ways").className = $("panel").className = named ? "named" : "";
     $("ways").replaceChildren(...pressable.map(([label, key]) => {
       const li = make("li", key), cap = make("i", "cap " + key);
+      if (talk) { li.append(make("span", "", curl(`“${key === "free" ? "Without my chair" : label}”`))); if (named && !SAID.includes(key)) { cap.append(mark(key)); li.append(cap); } return li; }
       cap.append(mark(key));
       li.append(cap); named ? li.append(scene === "idle" && key === "space" ? "on Renou" : curl(label)) : key === "more" ? li.append(curl(label)) : li.setAttribute("aria-label", label);
       return li;
     }));
+    if (talk && !named && pressable.length) { const ear = make("i", "ear"); ear.append(make("b"), make("b"), make("b")); $("ways").prepend(ear); }
     const theirs = s.commanding ? s.small.filter(b => b[1] === "foot").map(b => `“${b[0]}”`) : [];
     put($("helper"), [s.assisted ? "With a hand" : "", theirs.length ? "Someone else can say " + theirs.join(" or ") : ""].filter(Boolean).join(". "));
   }
+  root.classList.toggle("hearing", !!s.hearing);
   if (scene !== p.scene || caption !== p.caption || s.moving !== p.moving) sideways(s, p.scene);
   if (put($("caption"), caption) || scene !== p.scene || ways !== p.ways) { refit(scene); if (caption !== p.caption) replay($("caption"), "new"); }
   care(s, scene, p);
@@ -121,31 +130,38 @@ function words(s) {
     if (before.practise !== s.summary.practise) $("practise").replaceChildren(s.summary.practise.slice(0, dose), ...(dose < 999 ? [make("small", "", s.summary.practise.slice(dose + 1))] : [])); $("todo").hidden = !s.summary.practise; put($("again"), s.summary.when);
     $("results").classList.toggle("sending", !!s.square); $("results").classList.toggle("short", !s.summary.practise && (s.summary.better || "").length < 45);
     if (s.square) drawSquare(s.square);
+    roomy();
   }
 
   if (p.last !== undefined && s.last[0] !== p.last && s.last[2]) { put($("heard"), s.last[1] === "unclear" ? s.last[2] : `“${s.last[2]}”`); replay($("heard"), "show"); }
 
   const part = s.step + (s.live.stage ?? "") + (["learn", "rest", "go", "ask"].includes(scene) ? scene : "");
   if (part !== p.part) demoFrom = performance.now();
-  // What the picture shows: a clock, the camera's cover or the person. It fades in when that changes
+  // What the picture shows: a clock, Renou or the person. It fades in when that changes
   if (scene === "who" && p.asks !== s.step) {
     $("who").classList.remove("new", "chosen"); replay($("who"), "new");
-    [...$("who").querySelectorAll("p")].forEach((words, i) => { put(words.lastElementChild, s.cards[i]); words.nextElementSibling.innerText = s.about_cards[i].replace("|", "\n"); });
+    [...$("who").querySelectorAll("p")].forEach((words, i) => { put(words.lastElementChild, s.commanding ? `“${s.cards[i]}”` : s.cards[i]); words.nextElementSibling.innerText = s.about_cards[i].replace("|", "\n"); });
   }
   $("who").classList.toggle("chosen", scene === "who" && s.picked != null);
   $("who").dataset.picked = s.picked;
-  const shows = scene === "idle" ? "clock" : shut ? "cover" : "person";
+  const shows = scene === "idle" || scene === "goodbye" ? "clock" : shut ? "renou" : "person";
   if (shows !== p.shows) replay($("view"), "new");
   if (p.scene && p.scene !== scene) {
     reset();
     if (scene === "done" && s.complete && p.scene === "go") tone([392, 523, 659]);
     if (scene === "check") tone([440, 440], .3);
-    if (scene === "setup" && p.scene === "uncover") tone([440, 587]);
     if (scene === "idle") view = panX = null;
   }
   const holds = (s.live.holds || []).length;
   if (scene === "go" && SAME[p.scene] && holds > p.holds) tone([523, 659]);
   before = { practise: scene === "results" && s.summary ? s.summary.practise : null, scene, caption, moving: s.moving, shows, ways, rows, part, holds, last: s.last[0], asks: scene === "who" ? s.step : null };
+}
+
+// The results' words all have to fit beside the list, however much there is to say
+function roomy() {
+  const box = $("results"), words = box.querySelector("header");
+  box.classList.remove("tight");
+  if (words.scrollHeight > words.clientHeight + 1) { box.classList.remove("short"); box.classList.add("tight"); }
 }
 
 // The dial and the words go beside the person, never over them: if they're standing on the left, the two sides change places.
@@ -169,7 +185,7 @@ function care(s, scene, p) {
   put(box.querySelector("h1"), first); put(box.querySelector("p"), how); put(box.querySelector("small"), not);
   box.querySelector("ul").hidden = scene === "health" && !s.cards.length;
   if (scene !== p.scene) box.querySelector("ul").replaceChildren(...(scene === "check" ? [s.button, s.small[0]] : scene === "health" ? [["Yes", "space"], ["No", "more"]] : []).map(([label, key]) => {
-    const li = make("li", key), cap = make("i", "cap " + key); cap.append(mark(key)); li.append(cap, make("span", "", curl(label))); return li;
+    const li = make("li", key), cap = make("i", "cap " + key); cap.append(mark(key)); li.append(cap, make("span", "", curl(s.commanding ? `“${label}”` : label))); return li;
   }));
 }
 // Each little square is a whole number of pixels, or a phone has trouble with it
@@ -352,7 +368,7 @@ function frame(now) {
   tick = Math.min((now - last) / 1000, .1); last = now;
   if (!S) return;
   const scene = S.scene, bare = scene === "idle" || root.classList.contains("shut") || scene === "results", coach = (g, w, h, name, small) => drawDemo(g, w, h, name, HELD_AT[S.pose] ? HELD_AT[S.pose](S) : Math.max(now - demoFrom, 0) / 1000, S.live.stage || 0, root.dataset.look === "dark", css("--line"), { small, hold: S.hold, near: S.chair && !S.hold, still: !!HELD_AT[S.pose] });
-  if (scene === "idle") { const [g, w, h] = sized($("view")); drawClock(g, w, h); }
+  if (scene === "idle" || scene === "goodbye") { const [g, w, h] = sized($("view")); drawClock(g, w, h); }
   if (scene !== "idle" && scene !== "results") suitButtons();
   if (scene === "where") { const [g, w, h] = sized($("spot")); drawPlace(g, w, h, css("--line"), rem()); }
   if (scene === "who") for (const [id, two] of [["me", false], ["us", true]]) { const [g, w, h] = sized($(id)); ({ support: drawSupport, seated: drawSeated, doctor: (g, w, h, two, t, shade) => two ? drawSeated(g, w, h, false, t, shade) : drawWho(g, w, h, false, t, shade) }[S.step] || drawWho)(g, w, h, two, now / 1000, css("--line")); }

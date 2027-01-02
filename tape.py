@@ -34,6 +34,7 @@ FOLDER = Path(__file__).parent / "recordings"
 PIECES = "pieces.json"             # there until everything is put together
 SCREEN, CAMERA, VOICE, MIC = "screen.mkv", "camera.mkv", "voice.pcm", "microphone.pcm"      # can all be read up to where a crash cut them off
 RATE, VOICE_RATE = 48000, 24000    # the voice's is voice.Loudspeaker.RATE
+ROOM = 0.12                        # how loud the microphone is while Renou talks: it hears Renou too, a moment late, and the two together sound hollow
 SLACK_S = 0.05                     # sound this near to where it belongs just follows on: a correction would click
 START_S = 20.0                     # the page has this long to begin...
 QUIET_S = 10.0                     # ...and after this long without a word from it, it's gone
@@ -164,7 +165,7 @@ class Tape:
         self.about = "Records this window, the camera and the microphone, all on this Mac." if mic else "Records this window and the camera, all on this Mac."
         self.note, self.trouble, self.mic_name = self.about, "", ""
         self.folder = self.saved = None
-        self.screen = self.mic = self.mic_in = self.voice_track = self.film = self.body = None
+        self.screen = self.mic = self.voice_track = self.film = self.body = None
         self.opened = False            # the camera and the microphone too: that's done by the main loop
         self.saving = []
 
@@ -256,11 +257,11 @@ class Tape:
         if track:
             track.put(sound, t)
 
-    def _heard(self, data, frames, when, status):
-        ago = when.currentTime - when.inputBufferAdcTime
+    def _heard(self, sound, t):
+        """What the microphone heard, and when."""
         track = self.mic
         if track:
-            track.put(data[:, 0], time.monotonic() - (ago if 0 < ago < 1 else frames / RATE))
+            track.put(sound, t)
 
     def look(self, frame, t, at_clock=False):
         """Once for every picture, from the main loop. `t` is when it was taken."""
@@ -290,14 +291,13 @@ class Tape:
             return
         self.mic = Track(self.folder / MIC, RATE, self.t0)
         try:
-            import sounddevice as sd
-            self.mic_in = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", callback=self._heard)
-            self.mic_in.start()
+            from voice import MIC as mic           # the same one that hears the commands: two of them get in each other's way
+            mic.add(self._heard)
             # Whichever the Mac has chosen. Earphones hardly hear the room, and that shouldn't come as a surprise afterwards
-            self.mic_name = f" Microphone: {sd.query_devices(self.mic_in.device)['name']}."
+            self.mic_name = f" Microphone: {mic.name}."
             print(self.mic_name.strip())
         except Exception as e:
-            self.mic_in, self.trouble = None, "The microphone isn't being recorded: it couldn't be opened."
+            self.trouble = "The microphone isn't being recorded: it couldn't be opened."
             print(f"{self.trouble} ({e})")
 
     # ---- done
@@ -307,21 +307,18 @@ class Tape:
             if not self.on:
                 return
             self.on = self.wanted = False
-            folder, film, mic_in, body = self.folder, self.film, self.mic_in, self.body
+            folder, film, body = self.folder, self.film, self.body
             tracks, screen = (self.voice_track, self.mic), self.screen
-            self.film = self.mic_in = self.body = self.voice_track = self.mic = self.screen = None
+            if self.use_mic:
+                from voice import MIC as mic
+                mic.remove(self._heard)
+            self.film = self.body = self.voice_track = self.mic = self.screen = None
             self.note = "Saving..."
-            job = threading.Thread(target=self._save, args=(folder, film, mic_in, body, tracks, screen, self.number, self.trouble))
+            job = threading.Thread(target=self._save, args=(folder, film, body, tracks, screen, self.number, self.trouble))
             self.saving = [j for j in self.saving if j.is_alive()] + [job]
             job.start()
 
-    def _save(self, folder, film, mic_in, body, tracks, screen, number, trouble):
-        if mic_in:
-            try:
-                mic_in.stop()
-                mic_in.close()
-            except Exception as e:                 # unplugged
-                print(f"The microphone stopped early ({e}).")
+    def _save(self, folder, film, body, tracks, screen, number, trouble):
         for thing in filter(None, (*tracks, screen, body, film)):
             thing.close()
         if film and film.missed:
@@ -422,6 +419,22 @@ def _sound(path, rate=None):
             pass
 
 
+def _under(mic, voice):
+    """The microphone, turned down while Renou talks. Its voice is in the video straight from the program already."""
+    step = VOICE_RATE // 100                       # 10 ms
+    data = np.fromfile(voice, "<i2") if voice.exists() else np.zeros(0, "<i2")
+    data = data[:len(data) // step * step].reshape(-1, step)
+    talking = (np.abs(data.astype(np.int32)).max(axis=1) > 100) if len(data) else np.zeros(0, bool)
+    # From a little before to 0.4 s after, for the room; and then eased in and out
+    wide = np.convolve(talking, np.ones(46)) > 0 if len(talking) else talking
+    wide = np.append(wide, False)
+    level = np.append(np.convolve(np.pad(np.where(wide, ROOM, 1.0), 3, mode="edge"), np.ones(7) / 7, "valid"), 1.0)
+    times, at = (np.arange(len(level)) - 5) * 0.01, 0
+    for piece in mic:
+        yield (piece * np.interp((at + np.arange(len(piece))) / RATE, times, level)).astype(np.float32)
+        at += len(piece)
+
+
 def _mixed(sources):
     """All of them at once, a second at a time."""
     waiting = [[s, np.zeros(0, np.float32)] for s in sources]
@@ -496,7 +509,7 @@ def put_together(folder):
     """The pieces become the files to keep. They're only thrown away once everything has worked."""
     folder = Path(folder)
     sound = folder / "sound.part"
-    _write_sound(sound, _mixed([_sound(folder / SCREEN), _sound(folder / VOICE, VOICE_RATE), _sound(folder / MIC, RATE)]))
+    _write_sound(sound, _mixed([_sound(folder / SCREEN), _sound(folder / VOICE, VOICE_RATE), _under(_sound(folder / MIC, RATE), folder / VOICE)]))
     if (folder / MIC).exists():
         part = folder / "microphone.part"
         if _write_sound(part, _mixed([_sound(folder / MIC, RATE)])):

@@ -1,6 +1,7 @@
 """Teaches Renou this person's sizes: "Please sit", "Please stand", and in a large space "Face me".
 
 Only shoulders and hips are needed. Leg sizes are stored when the legs happen to be in view."""
+from collections import deque
 from dataclasses import dataclass, field
 
 import config as C
@@ -14,6 +15,7 @@ from follow import HandUp
 class Calibration:
     height_cm: float | None = None     # only to turn reach into centimetres
     alone: bool = False                # nobody there to help
+    hears: bool = True                 # Renou's microphone works. Without it, it talks about the buttons instead
     hold: bool = False                 # they'd like to hold on to their chair today
     chair: bool = True                 # there is one; False = testing without, all of it standing
     practice: bool = True              # an everyday session, where anything can be tried again. A check-up measures the first go
@@ -65,6 +67,11 @@ class Calibration:
         if s is not None:
             return (self.sit_shoulder_y - s[1]) / (self.sit_shoulder_y - self.stand_shoulder_y)
         return None
+
+    def store_seat(self, kp, hip):
+        self.chair_x, self.sit_y = float(hip[0]), float(hip[1])
+        self.sit_shoulder_y = float(P.shoulder(kp)[1])
+        self.sit_size = P.torso_length(kp), P.facing(kp)
 
     def store_seated(self):
         """Nobody will stand today, so how they sit is all there is to go by."""
@@ -217,24 +224,40 @@ class SitCalibration(_Calibrate):
         self.prompt = L.SIT_AGAIN if cal.sit_again else L.SIT[view]
         super().__init__(cal)
         self.view = view
-        self.top = None                # the tallest they've looked since they were asked
+        self.talls = deque()           # (time, how tall they looked) in the last seconds
+        self.down = None               # how tall they looked once they'd come down. None = they haven't
+        self.legs_at = None            # when their legs were last seen standing
 
     def update(self, frame, speaking):
         if P.upper_seen(frame.kp) and not frame.trouble:
-            self.top = max(self._tall(frame.kp), -9.0 if self.top is None else self.top)
+            self._watch(frame.t, frame.kp)
         super().update(frame, speaking)
+
+    def _watch(self, t, kp):
+        tall = self._tall(kp)
+        self.talls.append((t, tall))
+        while t - self.talls[0][0] > C.SIT_WITHIN_S:
+            self.talls.popleft()
+        if max(v for _, v in self.talls) - tall > C.SIT_DROP:
+            self.down = tall if self.down is None else min(self.down, tall)
+        elif self.down is not None and tall - self.down > C.SIT_DROP:
+            self.down = None           # up again
+            self.talls.clear()
+        if P.knees_seen(kp) and P.knee(kp)[1] < 1.0 and (P.knee(kp)[1] - P.hip(kp)[1]) / P.torso_length(kp) > C.SIT_THIGH:
+            self.legs_at = t
+        self.t = t
 
     @staticmethod
     def _tall(kp):
-        """Shoulders above the middle of the picture, in torso-lengths. Walking up to Renou or away from it hardly changes that."""
+        """Shoulders above the middle of the picture, in torso-lengths. Walking up to Renou or away from it changes that too if
+        Renou is tilted, but never as fast as sitting down."""
         return float((0.5 - P.shoulder(kp)[1]) / P.torso_length(kp))
 
     def _sitting(self, kp):
         """True, False, or None if there's no telling."""
-        torso = P.torso_length(kp)
-        if self.top is not None and self.top - self._tall(kp) > C.SIT_DROP:
+        if self.down is not None:
             return True
-        if P.knees_seen(kp) and P.knee(kp)[1] < 1.0 and (P.knee(kp)[1] - P.hip(kp)[1]) / torso > C.SIT_THIGH:
+        if self.legs_at is not None and self.t - self.legs_at <= C.SIT_LEGS_S:
             return False
         return None
 
@@ -255,9 +278,7 @@ class SitCalibration(_Calibrate):
     def store(self, kp, hip):
         self.cal.sat = self._sitting(kp)
         self.thanks = L.SAT if self.cal.sat else L.SAT_MAYBE
-        self.cal.chair_x, self.cal.sit_y = float(hip[0]), float(hip[1])
-        self.cal.sit_shoulder_y = float(P.shoulder(kp)[1])
-        self.cal.sit_size = P.torso_length(kp), P.facing(kp)
+        self.cal.store_seat(kp, hip)
 
 
 class StandCalibration(_Calibrate):
@@ -269,6 +290,24 @@ class StandCalibration(_Calibrate):
         self.prompt = L.STAND_NEW if cal.new else L.STAND
         super().__init__(cal)
         self.view = view
+        self.lower = P.Still(C.SEAT_HELD_S)
+
+    def update(self, frame, speaking):
+        if self.phase == "running" and P.upper_seen(frame.kp) and not frame.trouble and self.cal.sit_y is not None:
+            self._check_seat(frame)
+        super().update(frame, speaking)
+
+    def _check_seat(self, frame):
+        """Much lower than where they were "sitting", and still: only now have they sat down, so this is the seat. Without this,
+        someone who was standing all along is asked to stand up for ever."""
+        kp, torso = frame.kp, P.torso_length(frame.kp)
+        if P.hip(kp)[1] - self.cal.sit_y < C.STAND_MIN_RISE * torso:
+            self.lower.reset()
+        elif self.lower.update(frame.t, P.hip(kp), C.CAL_STILL_TOL * torso):
+            self.cal.store_seat(kp, self.lower.median())
+            self.cal.sat, self.cal.hard = True, 0
+            self.asked_at = frame.t
+            self.lower.reset()
 
     def _not_up(self, kp):
         return (self.cal.sit_y is not None

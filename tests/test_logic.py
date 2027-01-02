@@ -25,7 +25,7 @@ def test_full_session_large_space():
     assert out["balance"]["passed"] == 4
     assert out["step_test"]["steps"] == person.truth["step_test"]
     said = " ".join(text for _, text in voice.said)
-    assert said.index(L.UNCOVER) < said.index(L.SIT["side"]) < said.index(L.COVER) < said.index(L.COVERED)
+    assert said.index(L.SIT["side"]) < said.index(L.GOODBYE)
     assert session.step.name == "idle"
 
 

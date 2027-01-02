@@ -48,13 +48,13 @@ def test_every_moment_can_be_shown(space, legs, program, answer):
         json.dumps(s, default=lambda v: v.item())      # what web.py does; anything odder than NumPy fails
         scenes.add(s["scene"])
         captions.add(s["caption"])
-        if s["scene"] in ("idle", "who", "uncover", "results", "cover"):
+        if s["scene"] in ("idle", "who", "results", "goodbye"):
             assert s["kp"] is None
         assert s["progress"] is None or 0 <= s["progress"] <= 1.001
 
     play(SimPerson(legs_visible=legs), Session(space=space, program=program), check, answer=answer)
     march = {"ask"} if program or answer == MORE else set()            # the easy march with the chair has no second minute
-    assert scenes == {"idle", "who", "uncover", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "cover"} | march
+    assert scenes == {"idle", "who", "setup", "learn", "place", "ready", "go", "done", "rest", "results", "goodbye"} | march
     assert max(map(len, captions)) < 125, max(captions, key=len)      # three lines at most
 
 
@@ -163,7 +163,7 @@ def test_picture_only_leaves_during_a_session():
             window.show(frame, session, voice, True, False, 0)
     finally:
         window.close()
-    assert not any(image for scene, image in sent if scene in ("idle", "uncover", "results", "cover"))
+    assert not any(image for scene, image in sent if scene in ("idle", "results", "goodbye"))
     assert any(image for scene, image in sent if scene == "go")
 
 
@@ -172,7 +172,7 @@ def test_picture_only_leaves_during_a_session():
 def test_who_is_there_has_to_be_answered(key, alone):
     person, session = SimPerson(), Session(["balance"])
     session.update(person.read(session), False, [SPACE])
-    while session.step.name != "who" or session.step.phase != "running":        # the cover comes first: they're still beside Renou
+    while session.step.name != "who" or session.step.phase != "running":
         session.update(person.read(session))
     session.update(person.read(session), False, [SPACE])            # Start pressed twice isn't an answer
     for _ in range(int(20 / 0.04)):
@@ -425,15 +425,18 @@ def test_with_a_tv_connected_the_buttons_get_their_own_window(monkeypatch, capsy
 @pytest.mark.skipif(not shutil.which("say") or not (Path(app.__file__).parent / C.COMMAND_MODEL).exists(),
                     reason="needs macOS and the speech model")
 def test_hearing_commands(tmp_path):
+    from understand import understand
     from voice import Commands
-    ears = Commands()
+    ears, anything = Commands(), {p: [p, p] for p in phrases()}
 
     def hear(text):
         path = tmp_path / "said.wav"
         subprocess.run(["say", "-o", str(path), "--data-format=LEI16@16000", "--", text], check=True)
         with wave.open(str(path)) as w:
             sound = bytes(9600) + w.readframes(w.getnframes()) + bytes(48000)
-        return [p for i in range(0, len(sound), 2560) if (p := ears.hear(sound[i:i + 2560]))]
+        said = [s for i in range(0, len(sound), 2560) if (s := ears.hear(sound[i:i + 2560]))]
+        assert said and not ears.hearing
+        return [" ".join(w for w, _ in s.words) for s in said if understand(s.words, anything)]
 
     assert hear("Pause") == ["pause"] and hear("Carry on") == ["carry on"] and hear("Foot moved") == ["foot moved"]
     assert hear("Just me") == ["just me"] and hear("Someone's with me") == ["someone's with me"]

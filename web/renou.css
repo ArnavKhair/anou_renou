@@ -1,5 +1,5 @@
 /* The parts of Renou that are drawn both on the TV and on the device itself. Sized in em. */
-/* the camera, and the cover that slides across it */
+/* the camera, and the cover that slides away by itself when Renou is turned on */
 .eye { position: relative; display: block; width: 14em; height: 4.4em; border-radius: 2.2em; background: #3f3734; flex: none; }
 .eye .glass { position: absolute; left: 50%; top: 50%; width: 3em; height: 3em; margin: -1.5em; border-radius: 50%; background: #564c47; }
 .eye .glass::before { content: ""; position: absolute; inset: .75em; border-radius: 50%; background: #3f3734; }

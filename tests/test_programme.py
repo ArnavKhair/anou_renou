@@ -79,7 +79,7 @@ def test_the_button_is_what_moves_it_on():
     finish(session, person, voice=voice)                                           # Renou's own button: the same one again
     assert plan.session == 1 and session.count == 0 and plan.past() == {}
     session.update(person.read(session), False, [NEXT])
-    assert plan.session == 2 and session.step.name == "uncover" and session.count == 1 and plan.last()["heel_raise"]
+    assert plan.session == 2 and session.step.name == "sit" and session.count == 1 and plan.last()["heel_raise"]
     session.update(person.read(session), False, [NEXT])
     assert plan.session == 2 and not session.can_go_on                             # and not in the middle of one
 
@@ -197,7 +197,7 @@ def set_up(answers, plan=None, session=None):
 def test_nothing_to_worry_about(tmp_path):
     plan = Programme("P01", tmp_path)
     session, said, seen = set_up([False] * 4, plan)
-    assert seen[-6:] == ["health1", "health2", "health3", "health4", "cover", "idle"] and L.HEALTH_OK in said and L.HEALTH_FRAME not in said
+    assert seen[-6:] == ["health1", "health2", "health3", "health4", "goodbye", "idle"] and L.HEALTH_OK in said and L.HEALTH_FRAME not in said
     assert Programme("P01", tmp_path).health == "ok" and session.unwell is None
     assert plan.session == 1 and not plan.did                                      # setting up isn't a session
     said = finish(Session(["heel_raise"], helper=False, program="confident", programme=plan), SimPerson(legs_visible=False))
@@ -213,7 +213,7 @@ def test_a_doctor_first(tmp_path, which):
     person, plan = SimPerson(legs_visible=False), Programme("P01", tmp_path)
     session = Session(program=None, programme=plan)
     frame = person.read(session)
-    assert L.DOCTOR_ASK["health"] in under_the_clock(session, frame)
+    assert L.DOCTOR_ASK["health"] in under_the_clock(session)
     session.update(frame, False, [SPACE])
     assert session.step.name == "doctor"
     while session.step.phase != "running" or session.t - session.entered < 2:
@@ -228,8 +228,7 @@ def test_a_frame_means_the_chair_is_suggested(tmp_path):
     _, said, _ = set_up([False, False, False, True], Programme("P01", tmp_path))
     assert L.HEALTH_FRAME in said and L.HEALTH_OK in said
     session, person = Session(program=None, helper=False, programme=Programme("P01", tmp_path)), SimPerson(legs_visible=False)
-    session.update(person.read(session), False, [SPACE])
-    said = []
+    said = session.update(person.read(session), False, [SPACE])
     while session.step.name != "support" or session.step.phase != "running":
         said += session.update(person.read(session))
     assert L.SUPPORT_GENTLE in said
@@ -250,7 +249,7 @@ def test_if_nobody_answers_the_place_is_still_found():
         keys = [SPACE] if session.step.name == "where" and session.step.phase == "running" and not voice.speaking else []
         seen.add(session.step.name)
         assert frame.t < 400
-    assert "health1" in seen and "health2" not in seen and "cover" in seen and session.health == ""        # not asked, so the first session says it
+    assert "health1" in seen and "health2" not in seen and "goodbye" in seen and session.health == ""        # not asked, so the first session says it
 
 
 def test_a_recording_remembers_how_far_up_they_were(tmp_path):

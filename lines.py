@@ -7,7 +7,9 @@ It says why, it doesn't hurry anyone, and it never makes a fuss about a low numb
 Each sentence is also a caption on the TV, so keep it under about 100 characters.
 Where there are two versions, HELPER is for someone who has a person with them and ALONE for someone who doesn't.
 HOLDING is for someone who's holding on to their chair today, whoever is there, and FREE for someone who isn't.
-NO_CHAIR takes the place of a version that mentions the chair, when testing without one (`--no-chair`)."""
+NO_CHAIR takes the place of a version that mentions the chair, when testing without one (`--no-chair`).
+Talking is how Renou is used, so it asks for words. It names a button only when words haven't worked, or when the microphone
+is off: those versions are in PRESS."""
 import re
 
 import config as C
@@ -15,6 +17,12 @@ import config as C
 HELPER, ALONE = "helper", "alone"
 HOLDING, FREE = "holding", "free"            # holding on to the chair today, or not
 NO_CHAIR = "no_chair"
+
+
+def welcome(back=False, new=False, taped=False):
+    """Hello, what Renou does with what it sees if they're new, and the first question."""
+    hello = WHO_BACK if back else WHO
+    return hello.replace(_ALONE, f"{WATCHING_TAPED if taped else WATCHING} {_ALONE}") if new else hello
 
 
 def pick(text, alone, hold=False, chair=True):
@@ -41,11 +49,16 @@ def split(text):
 
 
 # ---- Hello ---------------------------------------------------------------
-# In both questions the big button is yes. Asked again, Renou says which button is which: not everyone can read the TV
-YES_OR_NO = "Say yes or no, or press the big button for yes, and plus for no."
-WHO = "Hello, it's good to have you here. Are you on your own today?"
-WHO_BACK = "Welcome back, it's good to see you. We'll take it gently. Are you on your own today?"      # after a couple of weeks
-WHO_AGAIN = f"Are you on your own today? {YES_OR_NO}"
+# Asked again, it's "say yes or no". Only after that does Renou say which button is which: not everyone can read the TV
+YES_OR_NO = "Say yes or no."
+YES_OR_NO_PRESS = "The big button is yes, and plus is no."
+_ALONE = "Are you on your own today?"
+WHO = f"Hello, it's good to have you here. {_ALONE}"
+WHO_BACK = f"Welcome back, it's good to see you. We'll take it gently. {_ALONE}"      # after a couple of weeks
+# The camera is open as soon as Renou is on, so the first few times it says what it's for before it asks anything
+WATCHING = "I'll watch you move, and listen for a few words. I only keep numbers, never video or sound."
+WATCHING_TAPED = "I'll watch you move, and listen for a few words. This is a test, so there may be a recording."      # test mode
+WHO_AGAIN = f"{_ALONE} {YES_OR_NO}"
 WHO_ALONE = {
     ALONE: "Just you, then.",
     NO_CHAIR: "Just you, then. Take it gently, and stop whenever you like."}
@@ -68,18 +81,9 @@ LET_GO_NOW = "Keep it, or go on without it?"
 KEEP = "With your chair, then."
 WOBBLED = "That was a wobbly one, so let's use your chair from here."
 SUGGEST_CHAIR = "If you'd like to hold on from here, ask for your chair."
-UNCOVER = "Could you open the camera cover?"
-_PRIVATE = "I'll watch you move, and listen for a few words. I only keep numbers, never video or sound."
-UNCOVER_NEW = f"{UNCOVER} {_PRIVATE}"         # the first few times
-UNCOVER_AGAIN = f"The camera cover is still closed. Could you open it for me? {_PRIVATE}"
-# In test mode that isn't true
-_TAPED = "I'll watch you move, and listen for a few words. This is a test, so there may be a recording."
-UNCOVER_TAPED = f"{UNCOVER} {_TAPED}"
-UNCOVER_TAPED_AGAIN = f"The camera cover is still closed. Could you open it for me? {_TAPED}"
-ANOTHER_DAY = "That's all right. We can do this another day."
-UNCOVERED = "Thank you, that's better."
+THANKS = "Thank you, that's better."
 # The first time only: the two words that matter most
-FIRST_TIME = "Two things to know. If you say stop, I'll stop. If you say help, I'll tell you what to do."
+FIRST_TIME = "Just talk to me. If you say stop, I'll stop. If you say help, I'll tell you what to do. If I don't hear you, use my buttons."
 
 # The first time of all, if nobody went through the setting up, where Renou asks about their health
 DOCTOR_FIRST = ("One more, as it's your first time. "
@@ -101,7 +105,14 @@ SEATED_AGAIN = f"Shall we stay in your chair today? {YES_OR_NO}"
 SEATED_YES = (f"That's fine. You can stay right where you are. If this is new for you, call your doctor today. "
               f"If your face, arm or speech is different too, call {C.EMERGENCY}.")
 SEATED_NO = "All right. There's no hurry."
-UNCLEAR = "I didn't catch that. You can press a button instead."
+# It heard them, but not what. The first time it says what it's listening for, and the second time the buttons are the way out
+UNCLEAR = "Sorry, I didn't catch that."
+YES_OR_NO_AGAIN = "Was that a yes, or a no?"
+SAY_DONE, SAY_FINISH, SAY_KEEP = "Say done when you're ready.", "Say finish, or carry on.", "Say keep it, or without it."
+SKIP_PRESS = "The big button is yes, and skip is no."
+HELP_PRESS = "The big button is yes, and plus is for help."
+GO_ON_PRESS = "The big button goes on."
+KEEP_PRESS = "The big button keeps it."
 LOUDNESS = "Is this better?"
 
 # Every session, before anything else
@@ -153,16 +164,16 @@ GO = "Go!"
 MOVE_ON = "That's all right. Let's move on."
 
 # ---- Stopping for a moment, and stopping for the day
-PAUSED = "Paused. When you're ready, say carry on, or press the big button."
-SHUT = "The camera cover is shut. Open it, and we'll go on."
+PAUSED = "Paused. Say carry on when you're ready."
+SHUT = "Something is in front of my camera. Move it away, and we'll go on."
 # Not a question: the big button is yes everywhere, and here it carries on
-FINISH_ASK = "To finish for today, press stop again. Or press the big button to carry on."
-FINISH_NOW = "Press stop again to finish"
+FINISH_ASK = "To finish for today, say finish. To keep going, say carry on."
+FINISH_NOW = "Say “finish”, or “carry on”"
 
 # ---- When something isn't finished: say what was, say why it stopped, and leave it up to them
 TRY_AGAIN_ASK = "Would you like to give it another go?"
 REST_ASK = "Would you like to do the rest, or leave it there?"
-ASK_AGAIN = "Press the big button for yes, or skip for no. If I don't hear from you, we'll move on."
+ASK_AGAIN = "Yes, or no? The big button is yes, and skip is no. If I don't hear from you, we'll move on."
 AGAIN_NOW = "Another go"
 ANOTHER_GO = "Let's have another go."
 SAW_NONE = "I didn't see that one. That may well be me, and not you."
@@ -194,15 +205,15 @@ def so_far(n, goal):
 # ---- Are they all right? ---------------------------------------------------
 # The big button, and yes, always mean that all is well. Silence never does
 ALL_RIGHT = "Are you all right?"
-ALL_RIGHT_AGAIN = "Are you all right? Press the big button if you are, or plus for help."
+ALL_RIGHT_AGAIN = f"Are you all right? {YES_OR_NO} {HELP_PRESS}"      # both ways at once: this is no time to find out one by one
 THERE_YOU_ARE = "There you are. Are you all right?"
 # Lower than a chair for a while, and up again: a fall, or a shoelace? Only they know
 DID_FALL = "Did you fall?"
-DID_FALL_AGAIN = f"Did you fall? {YES_OR_NO}"
+DID_FALL_AGAIN = f"Did you fall? {YES_OR_NO} {YES_OR_NO_PRESS}"
 # After a march it's what should happen, so it isn't an emergency. Not getting it back would be
 BREATH = "Sit down and get your breath back. Carry on when you're ready."
 BREATH_BACK = "Breathing easier?"
-BREATH_AGAIN = f"Is your breathing easier now? {YES_OR_NO}"
+BREATH_AGAIN = f"Is your breathing easier now? {YES_OR_NO} {YES_OR_NO_PRESS}"
 STILL_DOWN = "All right. Take your time. I'll ask you again in a minute."
 SIT_NOW = "Sit down if you can."
 DIZZY = f"{SIT_NOW} {ALL_RIGHT}"
@@ -212,7 +223,7 @@ STOP_HERE = "We'll stop there for today. Stay sitting until you feel like yourse
 AFTER_STUMBLE = "Good. Sit down for a moment if you like. We'll leave that one, and go on when you're ready."
 AFTER_HURT = "All right. We'll leave that one, and go on when you're ready."
 SAT_DOWN = "Good idea, have a rest. Carry on when you're ready, or we can leave this one."
-LONG_PAUSE = "I'm still here. We can carry on, or finish for today."
+LONG_PAUSE = "I'm still here. Say carry on, or say finish. The big button carries on too."
 ALL_RIGHT_YES = "Good. Take your time. We'll go on when you're ready."
 ALL_RIGHT_QUIET = "I can see you, so I'll wait here. Carry on whenever you're ready."
 # By how they are: on the floor (or there's no telling), still up, or something with their chest or their breath
@@ -498,13 +509,10 @@ DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 TODAY = "Today's the day we planned."
 READY_WHEN_YOU_ARE = "Ready when you are."
 ANY_DAY = "A few gentle movements, to keep you steady."
-COVER_OPEN = "The camera cover is open."
-COVER = "That's us done for today. You can close the camera cover now."
-COVERED = "Thank you. See you next time."
-COVER_LATER = "The camera cover can wait until you feel better."
-COVERED_LATER = "Thank you. Take care of yourself."
-COVER_SETUP = "That's the setting up done. You can close the camera cover now."
-COVERED_SETUP = "Thank you."
+# The last thing it says. The camera's cover isn't mentioned: it opens when Renou is turned on, and shuts when it's turned off
+GOODBYE = "That's us done for today. See you next time."
+GOODBYE_LATER = "That's us done for today. Take care of yourself."
+GOODBYE_SETUP = "That's the setting up done. I'm ready when you are."
 # The plus button at the clock. Someone who needs help may well press it too
 PLUS_AT_CLOCK = f"I can't phone anyone for you. If you need help, call {C.EMERGENCY}. To set me up in a new place, press plus again."
 PLUS_AT_CLOCK_NOW = f"Need help? Call {C.EMERGENCY_WRITTEN}. To set me up again, press + once more."
@@ -615,7 +623,7 @@ MORE_REST = f"{number(int(C.MORE_REST_S)).capitalize()} more seconds."
 PLACE = ("Let's find a good place for me. Put me on something steady, about as high as your hips, by the TV. "
          "Then put a heavy chair, one without wheels, about two big steps away from me. "
          "If you can, put its back against a wall. "
-         "Press the big button when that's done.")
+         "Say done when you're ready.")
 FIT_STAND = "Stand next to your chair, facing me, so that you fit inside the outline."
 FIT_ARMS = "Now lift both arms up high, so I can check there's room for them."
 FIT_ARMS_AGAIN = "Stand up again, and lift both arms up high."
@@ -637,7 +645,7 @@ FIT_DONE = "That's a good place for me. Leave me and your chair right here."
 TRY_VOICE = "Now, whoever is going to use me, please say stop."
 TRY_VOICE_AGAIN = "Please say stop, so I know I can hear you."
 VOICE_HEARD = "I heard you."
-VOICE_NOT_HEARD = "I didn't hear it, but my buttons always work."
+VOICE_NOT_HEARD = "I didn't hear it. Try turning the TV down, or moving me a little closer. My buttons always work too."
 # Then their health, once, and only here. Three questions that send them to a doctor first, and one about how they walk.
 # Written for this prototype, not taken from a checked questionnaire: have a physiotherapist look at them
 HEALTH_WHY = ("Now four short questions, for the person who'll do the exercises. "
@@ -651,7 +659,46 @@ HEALTH = ["Do you get chest pain, or have a heart problem?",
 HEALTH_AGAIN = YES_OR_NO
 HEALTH_FRAME = "Keep it for walking. Here, hold a heavy chair instead, and never pull yourself up on a frame."
 HEALTH_ASK = "Thank you. Please talk to your doctor before our first session. I'll ask you about it then."
-HEALTH_OK = "Thank you. That's all I need to know. Whenever you'd like to exercise, press the big button."
+HEALTH_OK = f"Thank you. That's all I need to know. Whenever you'd like to exercise, say {C.WAKE_PHRASE}."
+
+# The microphone is off or broken, so the buttons are all there is
+MIC_GONE = "I can't hear you any more, so please use my buttons."
+PRESS = {
+    FIRST_TIME: "Two things to know. The big button makes me stop, and carry on. Plus is for help.",
+    PAUSED: "Paused. Press the big button when you're ready.",
+    FINISH_ASK: "To finish for today, press stop again. Or press the big button to carry on.",
+    ASK_AGAIN: f"{SKIP_PRESS} If I don't hear from you, we'll move on.",
+    ALL_RIGHT_AGAIN: f"Are you all right? {HELP_PRESS}",
+    DID_FALL_AGAIN: f"Did you fall? {YES_OR_NO_PRESS}",
+    BREATH_AGAIN: f"Is your breathing easier now? {YES_OR_NO_PRESS}",
+    LONG_PAUSE: "I'm still here. Press the big button to carry on.",
+    PLACE: PLACE.replace(split(PLACE)[-1], "Press the big button when that's done."),
+    HEALTH_OK: HEALTH_OK.replace(split(HEALTH_OK)[-1], "Whenever you'd like to exercise, press the big button."),
+    FINISH_NOW: "Press stop again to finish"}
+
+
+def unless_heard(text, hears):
+    """What to say when Renou can't hear. `text` may have something else in front of it."""
+    if not hears:
+        for voice, press in PRESS.items():
+            text = text.replace(voice, press)
+        text = text.replace(f" {YES_OR_NO}", "" if YES_OR_NO_PRESS in text else f" {YES_OR_NO_PRESS}")
+    return text
+
+
+def can_say(labels):
+    """"What can I say?" The words on the TV, as a sentence."""
+    words = [{"I need help": "help", "Without it": "without my chair"}.get(w, w if w.startswith("I'") else w.lower()) for w in labels]
+    words = list(dict.fromkeys(words))
+    return f"You can say {', '.join(words[:-1])}{',' * (len(words) > 2)} or {words[-1]}." if len(words) > 1 else f"You can say {words[0]}."
+
+
+# The usual ones, so that they're ready. See `Session.can_say`
+CAN_SAY = [["yes", "no"], ["With my chair", "Without it"], ["Done"], ["Done", "Send"], ["Done", "Go back"], ["I'm all right", "Finish"],
+           *([*some, "Help", "Finish"] for some in (
+               [], ["Done"], ["Pause"], ["Pause", "Skip"], ["Carry on"], ["Carry on", "Skip"], ["Carry on", "With my chair"], ["Carry on", "Without it"],
+               ["Carry on", "With my chair", "Skip"], ["Carry on", "Without it", "Skip"], ["With my chair", "Without it"],
+               ["Start now", "More rest"], ["Start now", "With my chair", "More rest"], ["Start now", "Without it", "More rest"]))]
 
 
 def fixed():
@@ -665,7 +712,9 @@ def fixed():
         elif isinstance(v, dict):
             yield from texts(list(v.values()))
     said = [v for k, v in globals().items() if k.isupper() and not k.endswith("NOW") and not k.startswith("_") and k not in (
-        "C", "HELPER", "ALONE", "HOLDING", "FREE", "NO_CHAIR", "STEPS_LINE", "TUG_OUT", "TUG_BACK", "STAY", "DAYS", "NUMBERS", "SERIOUS", "ME")]
+        "C", "HELPER", "ALONE", "HOLDING", "FREE", "NO_CHAIR", "STEPS_LINE", "TUG_OUT", "TUG_BACK", "STAY", "DAYS", "NUMBERS", "SERIOUS", "ME", "PRESS")]
+    said += [text for voice, text in PRESS.items() if voice != FINISH_NOW]
+    said += [can_say(labels) for labels in CAN_SAY]
     # The ones with today's number in them, for every number it can be
     counted = {k: v for k, v in C.GOALS.items() if k != "short_march"}
     lines = {"easy_stand": (EASY, EASY_DONE), "heel_raise": (HEELS, HEELS_DONE, HEELS_DONE_NEW), "side_step": (SIDE, SIDE_SWAP, SIDE_DONE, SIDE_DONE_NEW),

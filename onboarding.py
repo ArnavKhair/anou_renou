@@ -10,7 +10,7 @@ from exercises.base import Step
 
 
 class Place(Step):
-    """Where to put Renou and the chair. The button says it's done."""
+    """Where to put Renou and the chair. They say when it's done."""
     name, title = "where", "A place for Renou"
 
     def __init__(self, cal):
@@ -24,6 +24,8 @@ class Place(Step):
 
     def update(self, frame, speaking):
         if self.phase == "intro":
+            if self.cal.new:
+                self.say(L.WATCHING_TAPED if self.cal.taped else L.WATCHING)
             self.say(L.PLACE)
             self.phase, self.began = "running", frame.t
 
@@ -161,7 +163,9 @@ class TryVoice(Step):
             self.heard = True
 
     def update(self, frame, speaking):
-        if self.phase == "outro":
+        if not self.cal.hears:
+            self.done = True           # the microphone is off, so there's nothing to try
+        elif self.phase == "outro":
             self.done = not speaking
         elif self.heard or self.times == 2 and not speaking and frame.t - self.asked > C.REPROMPT_S:
             self.say(L.VOICE_HEARD if self.heard else L.VOICE_NOT_HEARD)

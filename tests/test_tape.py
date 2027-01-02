@@ -16,8 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app  # noqa: E402
 import lines as L  # noqa: E402
 import tape as T  # noqa: E402
-from app import Session, Uncover  # noqa: E402
+from app import Session, Who  # noqa: E402
+from onboarding import Place  # noqa: E402
 from pose import Frame  # noqa: E402
+from sim import SimPerson  # noqa: E402
 from web import WebScreen  # noqa: E402
 
 RED, BLUE = (0, 0, 255), (255, 0, 0)               # as OpenCV has them
@@ -210,10 +212,13 @@ def test_renou_never_says_it_keeps_nothing_in_test_mode():
     for new in (True, False):
         for taped in (True, False):
             session = Session(new=new, taped=taped)
-            said = Uncover(session.cal)
-            assert ("never video" in said.ask + said.again) == (not taped)
-            assert ("recording" in said.ask) == (new and taped) and ("recording" in said.again) == taped
-    for line in (L.UNCOVER_TAPED, L.UNCOVER_TAPED_AGAIN, L.HEALTH_WHY_TAPED):
+            said = Who(session.cal).ask
+            assert ("never video" in said) == (new and not taped) and ("recording" in said) == (new and taped)
+            place = Place(session.cal)
+            place.update(SimPerson().read(session), False)
+            said = " ".join(place.take_speech())
+            assert ("never video" in said) == (new and not taped) and ("recording" in said) == (new and taped)
+    for line in (L.WATCHING_TAPED, L.HEALTH_WHY_TAPED):
         assert set(L.split(line)) <= set(L.fixed())
 
 
@@ -238,12 +243,14 @@ def test_results_stay_apart(monkeypatch, tmp_path):
 
 
 def test_the_microphone_is_put_where_it_was_heard(tmp_path):
-    """`_heard` is what the sound card calls: it's told how long ago the sound came in."""
+    """`_on_audio` is what the sound card calls: it's told how long ago the sound came in."""
     from types import SimpleNamespace
-    tape = T.Tape(folder=tmp_path)
+    from voice import Microphone
+    tape, mic = T.Tape(folder=tmp_path), Microphone()
+    mic.users = (tape._heard,)
     tape.t0 = time.monotonic() - 1
     tape.mic = T.Track(tmp_path / "mic", T.RATE, tape.t0)
-    tape._heard(np.ones((480, 1), np.int16), 480, SimpleNamespace(currentTime=5.0, inputBufferAdcTime=4.5), None)
+    mic._on_audio(np.ones((480, 1), np.int16), 480, SimpleNamespace(currentTime=5.0, inputBufferAdcTime=4.5), None)
     tape.mic.close()
     first = np.flatnonzero(np.fromfile(tmp_path / "mic", "<i2"))[0] / T.RATE
     assert first == pytest.approx(.5, abs=.03)

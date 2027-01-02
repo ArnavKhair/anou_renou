@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import wave
-from collections import deque
+from collections import deque, namedtuple
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -39,7 +39,7 @@ class Kokoro:
             raise FileNotFoundError("the voice isn't downloaded")
         self.files = str(model), str(voices)
         self.model = None                          # it takes a second to load, and the app has to wait while it does
-        self.name = f"{C.VOICE} {C.VOICE_SPEED}"
+        self.name = f"{C.VOICE} {C.VOICE_SPEED} {C.VOICE_COMMA_S}"
 
     def load(self):
         if self.model is None:
@@ -49,7 +49,7 @@ class Kokoro:
     def __call__(self, text):
         self.load()
         sound, rate = self.model.create(text, voice=C.VOICE, speed=C.VOICE_SPEED, lang="en-us")
-        return (np.clip(sound, -1, 1) * 32767).astype(np.int16), rate
+        return breathe((np.clip(sound, -1, 1) * 32767).astype(np.int16), rate, text), rate
 
 
 class MacVoice:
@@ -88,6 +88,26 @@ def trim(sound, rate):
     """Without the silence at either end, so that "Go!" starts the clock on time."""
     loud = np.flatnonzero(np.abs(sound.astype(int)) > 250)
     return sound[max(loud[0] - rate // 100, 0):loud[-1] + rate // 12] if len(loud) else sound
+
+
+def breathe(sound, rate, text, least=0.12):
+    """Longer pauses at the commas: silence is put into the longest gaps, as many as there are commas. Nothing between two
+    sounds of one word is as long as `least`, so no word is ever pulled apart."""
+    commas = len(re.findall(r"[,;:](?=\s)", text))
+    n = rate // 200                                # 5 ms
+    if not commas or len(sound) < n * 20:
+        return sound
+    level = np.abs(sound[:len(sound) // n * n].astype(int)).reshape(-1, n).max(axis=1)
+    quiet = np.concatenate([[False], level < 0.04 * np.percentile(level, 95), [False]])
+    edges = np.flatnonzero(np.diff(quiet.astype(int)))
+    gaps = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if a > 0 and b < len(level) and (b - a) * n >= least * rate]
+    gaps = sorted(sorted(gaps, key=lambda g: g[0] - g[1])[:commas])
+    out, at = [], 0
+    for a, b in gaps:
+        middle = (a + b) // 2 * n
+        out += [soft_edges(sound[at:middle]), np.zeros(int(C.VOICE_COMMA_S * rate), np.int16)]
+        at = middle
+    return np.concatenate([*out, soft_edges(sound[at:])])
 
 
 class Studio:
@@ -178,6 +198,7 @@ class Speaker:
         self.generation = 0        # goes up on hush(), so queued lines are dropped
         self.now_saying, self.began, self.sentence = "", 0.0, ""
         self.recent = deque(maxlen=4)              # [sentence, when it ended]
+        self.quiet_at = -1e9                       # when it was last heard. While it's speaking: not yet, so infinity
         self.loudness = remembered_loudness()
         self.out = Loudspeaker()
         if self.studio:
@@ -238,6 +259,7 @@ class Speaker:
             try:
                 self._speak(out, *job)
             finally:
+                self.quiet_at = min(self.quiet_at, time.monotonic())
                 with self.lock:
                     self.pending -= 1
                     if not self.pending:
@@ -250,6 +272,7 @@ class Speaker:
         if not wanted():
             return
         print(f"Renou: {text}")
+        self.quiet_at = float("inf")
         self.now_saying, self.began = text, time.monotonic()
         heard = None
         out.open()
@@ -386,35 +409,122 @@ def soft_edges(sound, fade=96):
     return (sound * shape).astype(np.int16)
 
 
+class Microphone:
+    """The one microphone, for everyone who listens: the wake word, the commands and, in test mode, the recording. It's open
+    only while someone does. They used to open it each for themselves, at different rates, and when the wake word let go of it
+    the recording went silent for the rest of the session."""
+    RATE, BLOCK = 48000, 3840      # 80 ms
+
+    def __init__(self):
+        self.stream, self.name = None, ""
+        self.users = ()                            # functions: (sound, when its first sample was heard)
+        self.lock = threading.RLock()
+        self.heard_at = 0.0
+
+    def add(self, user):
+        with self.lock:
+            if user not in self.users:
+                if self.stream is None:
+                    self._open()
+                self.users = (*self.users, user)
+
+    def remove(self, user):
+        with self.lock:
+            self.users = tuple(u for u in self.users if u != user)
+            if not self.users:
+                self._close()
+
+    def _open(self):
+        import sounddevice as sd
+        stream = sd.InputStream(samplerate=self.RATE, channels=1, dtype="int16", blocksize=self.BLOCK, callback=self._on_audio)
+        try:
+            stream.start()
+        except Exception:
+            stream.close()
+            raise
+        self.stream, self.heard_at = stream, time.monotonic()
+        try:
+            self.name = sd.query_devices(stream.device)["name"]
+        except Exception:                          # only for show
+            self.name = ""
+
+    def _close(self):
+        stream, self.stream = self.stream, None
+        if stream:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception as e:                 # unplugged
+                print(f"The microphone stopped early ({e}).")
+
+    def check(self):
+        """Once for every picture. Earphones that were put away leave a stream that's open and says nothing."""
+        with self.lock:
+            if not self.users or time.monotonic() - self.heard_at < C.MIC_DEAD_S:
+                return
+            print("The microphone went silent. Opening it again.")
+            self._close()
+            self.heard_at = time.monotonic()       # and if that doesn't work, again after as long
+            try:
+                self._open()
+            except Exception as e:
+                print(f"It couldn't be opened ({e}).")
+
+    def _on_audio(self, data, frames, when, status):
+        now, sound = time.monotonic(), data[:, 0].copy()
+        self.heard_at = now
+        ago = when.currentTime - when.inputBufferAdcTime
+        for user in self.users:
+            user(sound, now - (ago if 0 < ago < 1 else frames / self.RATE))
+
+
+MIC = Microphone()
+
+
+class Third:
+    """48 kHz to 16 kHz, piece by piece: every third sample, after taking out what 16 kHz can't hold."""
+    TAPS = 63
+
+    def __init__(self):
+        n = np.arange(self.TAPS) - self.TAPS // 2
+        self.shape = np.sinc(n * 0.3) * np.hamming(self.TAPS)            # up to 7.2 kHz
+        self.shape /= self.shape.sum()
+        self.before = np.zeros(self.TAPS - 1)
+
+    def __call__(self, sound):
+        """`sound` is a multiple of three samples long."""
+        all_ = np.concatenate([self.before, sound])
+        self.before = all_[-(self.TAPS - 1):]
+        return np.clip(np.convolve(all_, self.shape, "valid")[::3], -32768, 32767).astype(np.int16)
+
+
 class _Ears:
     """Listens on this Mac only. Sound is looked at in memory and thrown away.
     The mic is open only between start() and stop()."""
     RATE, CHUNK = 16000, 1280      # openWakeWord wants 80 ms of 16 kHz mono
 
     def __init__(self):
-        self.audio = queue.Queue(maxsize=50)
-        self.stream = None
+        self.audio = queue.Queue(maxsize=50)       # (80 ms, when it ended)
+        self.on = False
         threading.Thread(target=self._run, daemon=True).start()
 
     def start(self):
-        if self.stream is None:
-            import sounddevice as sd
+        if not self.on:
             self.reset()
-            self.stream = sd.InputStream(samplerate=self.RATE, channels=1, dtype="int16",
-                                         blocksize=self.CHUNK, callback=self._on_audio)
-            self.stream.start()
+            self.third = Third()
+            MIC.add(self._on_audio)
+            self.on = True
 
     def stop(self):
-        if self.stream is not None:
-            self.stream.stop()
-            self.stream.close()
-            self.stream = None
+        if self.on:
+            self.on = False
+            MIC.remove(self._on_audio)
             while not self.audio.empty():
                 self.audio.get_nowait()
 
-    def _on_audio(self, data, frames, when, status):
+    def _on_audio(self, sound, t):
         try:
-            self.audio.put_nowait(data[:, 0].copy())
+            self.audio.put_nowait((self.third(sound), t + len(sound) / MIC.RATE))
         except queue.Full:
             pass
 
@@ -434,7 +544,7 @@ class WakeWord(_Ears):
 
     def _run(self):
         while True:
-            self.score = max(self.model.predict(self.audio.get()).values())
+            self.score = max(self.model.predict(self.audio.get()[0]).values())
             now = time.monotonic()
             if self.score >= C.WAKE_THRESHOLD and now - self.last > C.WAKE_COOLDOWN_S:
                 self.last = now
@@ -453,7 +563,10 @@ def phrases():
     return sorted({p for label, more in C.ALSO_SAY.items() for p in (label.lower(), *more)})
 
 
-UNCLEAR = "?"                                      # something was said, but not a command, or not clearly
+# One thing that was said, up to a pause. `words`: [(word, how sure it is)]. `theirs`: the ones that began after Renou had gone quiet, so
+# none of those can have been the TV. `edge`: the one before them, if it was still sounding then: Renou's last word, or their first.
+# What it means is worked out in `understand.py`
+Said = namedtuple("Said", "words theirs edge", defaults=((),))
 
 
 def calls_for_help(phrase):
@@ -462,8 +575,7 @@ def calls_for_help(phrase):
 
 
 class Commands(_Ears):
-    """Hears a short list of commands and nothing else. A command only counts when it's the whole of what
-    was said: "skip" works, "we could skip lunch" doesn't."""
+    """Hears the words Renou knows (`understand.grammar`), and only that there was something else in between."""
 
     def __init__(self):
         from vosk import KaldiRecognizer, Model, SetLogLevel
@@ -471,9 +583,12 @@ class Commands(_Ears):
         path = Path(__file__).parent / C.COMMAND_MODEL
         if not path.exists():
             raise FileNotFoundError(f"{path.name} isn't downloaded")
-        self.known = set(phrases())
-        self.recogniser = KaldiRecognizer(Model(str(path)), self.RATE, json.dumps([*self.known, "[unk]"]))
+        from understand import grammar
+        self.recogniser = KaldiRecognizer(Model(str(path)), self.RATE, json.dumps(grammar()))
         self.recogniser.SetWords(True)
+        self.fed = 0                               # samples so far: what its word times are counted in
+        self.quiet_at = lambda: -1e9               # when Renou was last heard (Speaker.quiet_at). The mic hears the TV too
+        self.hearing = False                       # someone is talking right now, and it isn't Renou
         self.lock = threading.Lock()
         self.found = queue.Queue()
         super().__init__()
@@ -483,25 +598,31 @@ class Commands(_Ears):
             self.recogniser.Reset()
         self.take()
 
-    def hear(self, sound):
-        """Feed it 16 kHz mono 16-bit sound. Returns the command that just ended, or None."""
-        self.unclear = False
+    def hear(self, sound, t=None):
+        """Feed it 16 kHz mono 16-bit sound that ended at `t`. Returns what someone has just finished saying, or None."""
+        sound, t = bytes(sound), time.monotonic() if t is None else t
         with self.lock:
-            if not self.recogniser.AcceptWaveform(bytes(sound)):
-                return None
-            out = json.loads(self.recogniser.Result())
-        sure = min((w["conf"] for w in out.get("result", [])), default=0)
-        self.unclear = bool(out["text"])
-        return out["text"] if out["text"] in self.known and sure >= (C.HELP_CONFIDENCE if calls_for_help(out["text"]) else C.COMMAND_CONFIDENCE) else None
+            self.fed += len(sound) // 2
+            over = self.recogniser.AcceptWaveform(sound)
+            words = json.loads(self.recogniser.Result()).get("result", []) if over else []
+            talking = not over and bool(set(json.loads(self.recogniser.PartialResult())["partial"].split()) - {"[unk]"})     # that may be just a noise
+        began, quiet = t - self.fed / self.RATE, self.quiet_at() + C.ECHO_TAIL_S
+        self.hearing = talking and t > quiet
+        if not words:
+            return None
+        # By when they began: Renou's last word may still be sounding in the room, but nobody answers before they've heard it
+        theirs = [w for w in words if began + w["start"] > quiet]
+        edge = [w for w in words if began + w["start"] <= quiet < began + w["end"]][-1:]
+        return Said(*([(w["word"], w["conf"]) for w in some] for some in (words, theirs, edge)))
 
     def _run(self):
         while True:
-            phrase = self.hear(self.audio.get())
-            if phrase or self.unclear:
-                self.found.put(phrase or UNCLEAR)
+            said = self.hear(*self.audio.get())
+            if said:
+                self.found.put(said)
 
     def take(self):
-        """Commands heard since the last call."""
+        """What was said since the last call."""
         out = []
         while not self.found.empty():
             out.append(self.found.get_nowait())
@@ -539,12 +660,15 @@ def test_wake():
 def test_commands():
     ears = Commands()
     ears.start()
-    print(f"Say any of these. Ctrl+C to stop.\n  {', '.join(phrases())}")
+    from understand import understand
+    known = {p: [label, label] for label, more in C.ALSO_SAY.items() for p in (label.lower(), *more)}
+    print(f"Say any of these, or something like them. Ctrl+C to stop.\n  {', '.join(phrases())}")
     try:
         while True:
             time.sleep(0.05)
-            for phrase in ears.take():
-                print(f"  heard: {phrase}")
+            for said in ears.take():
+                hit = understand(said.words, known)
+                print(f"  heard: {' '.join(w for w, _ in said.words)}   {f'= {hit[0]}' if hit else '(not a command by itself)'}")
     except KeyboardInterrupt:
         ears.stop()
 

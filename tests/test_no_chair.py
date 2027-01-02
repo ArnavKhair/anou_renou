@@ -36,7 +36,7 @@ def test_the_whole_session_without_a_chair(helper):
 
 def test_only_one_step_of_set_up_and_no_question_about_the_chair():
     steps = [s.name for s in Session(program="no_chair").plan]
-    assert steps[:5] == ["idle", "uncover", "who", "meet", "face"]
+    assert steps[:4] == ["idle", "who", "meet", "face"]
     assert not {"support", "sit", "stand"} & set(steps)
     assert all(s.name in ("who", "support", "sit", "stand") or s.name in steps for s in Session(program="confident").plan
                if s.name not in exercises.ALL)
@@ -48,7 +48,7 @@ def test_the_answer_to_just_me_doesnt_mention_a_chair():
     for program, clear in (("no_chair", True), ("checkup", False)):
         person, voice, session, said = SimPerson(), SimVoice(), Session(program=program), []
         keys = [SPACE]
-        while session.step.name in ("idle", "uncover", "who"):
+        while session.step.name in ("idle", "who"):
             frame = person.read(session)
             voice.now = frame.t
             for line in session.update(frame, voice.speaking, keys):

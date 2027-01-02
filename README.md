@@ -1,31 +1,42 @@
 # Renou Level 1 (a Mac, and a TV if there is one)
 
 Code for Level 1 in `renou-prototyping-approaches-2026-12-05.md`. One full Renou session on a Mac:
-wake word or button → uncover the camera → "are you on your own today?" → "would you like to hold on to your chair?" → with a helper, lift a hand → sit and stand once → the exercises → results →
-cover the camera. Nothing is saved except numbers, that something happened, such as a dizzy spell, and from the setting up whether a doctor or a chair comes first.
+wake word or button → "are you on your own today?" → "would you like to hold on to your chair?" → with a helper, lift a hand → sit and stand once → the exercises → results →
+back to the clock. Nothing is saved except numbers, that something happened, such as a dizzy spell, and from the setting up whether a doctor or a chair comes first.
 The one exception is **test mode**, below: only for the team, and it records video and sound.
 
-**The TV and Renou are two separate things (27 Dec 2026).** Nothing on the TV can be clicked. Everything is
-done by voice or with the buttons on Renou, and the TV always shows the marks of the buttons that work right now.
-Where there's time to read (learning, resting, paused), it also spells out what to say.
+**Renou is used by talking to it (1 Jan 2027).** The buttons are there for when that doesn't work. Nothing on the TV can be clicked.
+- **Renou asks for words.** "Say yes or no." Only if that doesn't work does it say which button does the same. The TV shows what can be said, in quotes, with a small ring beside it for the button.
+- **Nobody has to say it exactly.** "Can we stop, please" is "stop", and after a question "no, my daughter's here" is a no. While someone exercises, only a short, clear command counts, so chatting doesn't skip anything. What counts when is in `understand.py`.
+- **Three teal bars say it's listening,** and they move while it hears someone.
+- **"What can I say?"** works at any time. Renou reads out the choices of that moment.
+- **Without a microphone** everything turns round: Renou and the TV talk about the buttons, and it says so if the microphone stops in the middle.
+- One thing is still only a click: starting the next session (below).
 
-| On Renou | Say (once a session has begun) | Does | Key on the Mac |
+| Say (once a session has begun) | Does | The button that does the same | Key on the Mac |
 |---|---|---|---|
-| Big button, ringed by light | "Just me"; "With my chair"; "Pause" or "Stop"; "Carry on"; "Start now"; "Keep going"; "Try again"; "I'm all right"; "Done" | Start; the first answer to every question; pause and carry on; end a rest; close the results | space |
-| Skip | "Skip"; "That's enough"; "Move on" | Leaves this exercise, or says no to another minute or another try. In a rest or a pause it can say "With my chair" | `s` |
-| Plus (+) | "Someone's with me"; "Without it"; "More rest"; "I need help"; "Send" | **Help** all through a session: Renou stops and asks if they're all right. The other answer to a question; 15 more seconds of rest; results to a phone | `m` |
-| Stop (■), set apart from the others | "Finish" | Pauses and asks. A second press ends the session, and what's done is kept | Esc |
-| (none) | "I'm dizzy"; "My chest hurts"; "It hurts"; "I'm out of breath" | At any time: see "When someone isn't well" below | |
-| (none) | "Say that again"; "Louder"; "Quieter" | At any time. The loudness is remembered | |
-| (none) | "With my chair" or "Without it", in a rest or while paused | Changes to the other session from here on. Giving the chair up is asked about first, and no answer keeps it | |
-| (none) | "Foot moved" | For the helper, if there is one, during a balance hold | `b` |
-| (none) | (nothing to say) | If Renou got "assisted" wrong: switches it on or off for this exercise, or during a rest the one before | `h` |
+| "Yes"; "Just me"; "With my chair"; "Pause" or "Stop"; "Carry on"; "Start now"; "Keep going"; "Try again"; "I'm all right"; "Done" | Start; the first answer to every question; pause and carry on; end a rest; close the results | Big button, ringed by light | space |
+| "Skip"; "That's enough"; "Move on" | Leaves this exercise, or says no to another minute or another try | Skip | `s` |
+| "No"; "Someone's with me"; "Without it"; "More rest"; "Help"; "Send" | **Help** all through a session: Renou stops and asks if they're all right. The other answer to a question; 15 more seconds of rest; results to a phone | Plus (+) | `m` |
+| "Finish" | Pauses and asks. Saying it again ends the session, and what's done is kept | Stop (■), set apart from the others | Esc |
+| "What can I say" | Reads out what can be said now | (none) | |
+| "Set up", at the first question | Finds a new place for Renou | Plus, at the clock | `m` |
+| "I'm dizzy"; "My chest hurts"; "It hurts"; "I'm out of breath" | At any time: see "When someone isn't well" below | (none) | |
+| "Say that again"; "Louder"; "Quieter" | At any time. The loudness is remembered | (none) | |
+| "With my chair" or "Without it", in a rest or while paused | Changes to the other session from here on. Giving the chair up is asked about first, and no answer keeps it | (none) | |
+| "Foot moved" | For the helper, if there is one, during a balance hold | (none) | `b` |
+| (nothing to say) | If Renou got "assisted" wrong: switches it on or off for this exercise, or during a rest the one before | (none) | `h` |
 
 - "Hey Jarvis" starts a session. After that no wake word is needed. More ways to say each command: `ALSO_SAY` in `config.py`.
 - The big button is orange, and so is its label on the TV. A small button that does something now is white with a dark edge; the rest fade into the body. The ring round the big button lights up when it does something, and breathes slowly while Renou waits.
 - **Without a TV**, one window shows the prototype: a TV on a stand, with Renou in front of it. Click Renou's buttons, or click a
   phrase to stand in for saying it. `f` fills the screen with the TV alone.
 - **With a TV**, `--tv` puts the TV picture full screen on it and Renou's buttons in a window on the Mac.
+
+**The camera opens by itself (1 Jan 2027).** Renou is only ever used for exercising, so starting the program is turning it on, and the camera's cover is open from then until it's closed. Nobody is asked to open or shut it.
+- The first three sessions, Renou says what the camera is for, and that it keeps only numbers, before its first question. So does the setting up.
+- If the camera can't see anything during a session, it pauses, says that something is in front of it, and goes on by itself once that's gone.
+- On the Mac there's no motor: the cover only moves in the picture of Renou. **Take any sticky note or slide-on cover off before starting.** The Mac's own green light is on for as long as the program runs.
 
 **On your own, or with someone.** Renou asks this first, every time, and nothing starts until it's answered (after 90 seconds without an answer it goes back to the clock).
 "Yes, just me" is the big button, so a stray press gives the more careful session.
@@ -95,7 +106,7 @@ It isn't a session for older adults: there's nothing to hold on to.
 
 **With a helper, Renou follows only the person (27 Dec 2026).** Each has a tracker of their own (`second.py`), and `follow.py` decides who's who.
 - **On the TV:** the person's skeleton is white. The helper's is thinner and gray: it's only used to see where they are and whether they help.
-- **Lift a hand.** After the camera is uncovered, the person holds one hand up for a second. Renou follows them for the rest of the session. If lifting a hand is hard,
+- **Lift a hand.** At the start, the person holds one hand up for a second. Renou follows them for the rest of the session. If lifting a hand is hard,
   the helper steps out of the picture for 3 seconds instead.
 - **How it keeps hold of them:** where they just were, and the colour of their clothes (six numbers, kept in memory for the session). When it isn't sure, it measures nobody rather than guess.
 - **In the way:** if the helper is in front for half a second during an exercise, Renou pauses, asks them to step to one side, and carries on by itself once it can see.
@@ -107,8 +118,9 @@ It isn't a session for older adults: there's nothing to hold on to.
 - **Where the helper stands:** to one side, never between the person and Renou; just behind the person for reaching; on the far side for the short walk.
 
 **How Renou talks.** Every spoken line, and nearly every caption, is in `lines.py`, in plain English, with a helper and an on-your-own version where they differ.
-Change the words there, then run `python setup_models.py` once to record the new ones. It speaks at about 158 words a minute (`VOICE_SPEED`), for people who are hard of hearing, and counts aloud in exercises with a set number. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M),
-an open model that runs on this Mac with no internet. To try another voice, change `VOICE` in `config.py` (`af_bella`, `bf_emma`…) and run setup again.
+Change the words there, then run `python setup_models.py` once to record the new ones. It speaks at about 164 words a minute, pauses included, for people who are hard of hearing, and counts aloud in exercises with a set number. The voice is [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M),
+an open model that runs on this Mac with no internet. To slow it down, lengthen the pauses (`VOICE_COMMA_S` and `VOICE_PAUSE_S`), not `VOICE_SPEED`:
+at 0.7 the voice broke up in the middle of words, which sounded like stuttering. To try another voice, change `VOICE` in `config.py` (`af_bella`, `bf_emma`…) and run setup again.
 Lines that never change are recorded once into `voice-cache/`; lines with someone's numbers in them are made on the spot and never saved. Recording all of them again takes a while: there are about 800.
 
 **What's on the TV.** Made to be read from across the room: the smallest words are about 38 pixels high on a 1080p TV, and
@@ -192,7 +204,7 @@ Each recording is in `recordings/MM-DD-YYYY/`, in a folder named after the time 
 - macOS may flash a question about recording the screen. Chrome asks for it, but it isn't needed: recording worked with it turned down.
 - It needs Chrome or Edge, and `pip install -r requirements.txt` once more for `av`, which makes the videos.
 - **Take off your AirPods, or disconnect them.** The recording, and Renou itself, use the microphone chosen in System Settings → Sound, and earphones hardly hear the room. The panel says which one it is.
-- The microphone also hears Renou through the loudspeaker, so its voice can sound a little hollow in `renou.mp4`.
+- The microphone also hears Renou through the loudspeaker, so in the videos it's turned down while Renou talks (`ROOM` in `tape.py`). Someone who speaks over Renou is quiet there too; `microphone.m4a` keeps everything at full volume.
 - With `--sim` there's no camera or microphone, so only the window is recorded. `--no-mic` leaves the microphone out.
 
 ## First-time setup and all the ways to run it
@@ -217,7 +229,7 @@ python app.py --participant P01 --space large              #    or the tests wit
 The first time, macOS asks for camera and microphone access for Terminal (or VS Code).
 If it doesn't, turn them on in System Settings → Privacy & Security.
 
-**Keys** stand in for the buttons (see the table above). Also `f` = TV full screen, `q` = quit. Covering the camera mid-exercise pauses; uncovering goes on from there: counted exercises keep their count, timed ones start again.
+**Keys** stand in for the buttons (see the table above). Also `f` = TV full screen, `q` = quit. Something in front of the camera mid-exercise pauses it; with that gone it goes on from there: counted exercises keep their count, timed ones start again.
 Click the Renou window first so it gets the keys. `--plain` brings back
 the old, simpler window. `--sim-voice` makes the simulation talk, which is good for a demo. Closing the window stops Renou and
 the camera within about 6 seconds. `--sim --speed 4` plays the simulation faster, and
@@ -244,7 +256,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 - With a helper: they stand to one side of the person, never in front (just behind for reaching, on the far side for the walk). Clothes of a clearly different colour help Renou tell them apart. They say "foot moved" (or press `b`) during balance
   if one does. On your own: the chair goes right beside you, within reach. For user tests, have someone in the room either way. With the feet out of view, Renou can miss that.
 - **Camera:** the Mac's built-in camera is the default.
-- **Shutter:** a sticky note or a slide-on webcam cover over the built-in camera.
+- **Shutter:** none needed. Take any sticky note or slide-on cover off the built-in camera before starting.
 - If an iPhone is nearby, macOS offers it as a camera too, and it can take number 0. Renou looks for the
   built-in camera by name, so this shouldn't matter; `pose_source.py --list` shows which one it picked. An iPhone or USB webcam on a
   tripod is still an option (`--camera N`) if the laptop can't sit far enough away.
@@ -254,7 +266,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | File | What it does |
 |---|---|
 | `app.py` | Session state machine, main loop, `--sim`, `--record`, `--replay` |
-| `pose_source.py` | Camera + MediaPipe Pose Landmarker: the most accurate model on the Mac's graphics chip, or a smaller one if that won't run. Brightness for the shutter. Swap for depth in Level 2/3 |
+| `pose_source.py` | Camera + MediaPipe Pose Landmarker: the most accurate model on the Mac's graphics chip, or a smaller one if that won't run. Brightness, to notice something in front of the camera. Swap for depth in Level 2/3 |
 | `steady.py` | Keeps the tracked body from jumping about: puts swapped left and right limbs back, ignores jumps no body could make, keeps limbs their real length, bridges short gaps, then smooths |
 | `second.py` | With a helper: finds them, by painting the first person out of the picture and looking again |
 | `follow.py` | With a helper: which body is the person's, whether the helper is in the way, and whether they're giving a hand |
@@ -266,6 +278,7 @@ In the simulation the legs are out of view; add `--sim-legs` to show them.
 | `send.py` | Today's results as a square code for a phone |
 | `exercises/` | One file per exercise. `base.py` has the shared flow and the confidence rules; `reps.py` has easy stands, heel raises, side steps and steps back; `step_test.py` also has the easy march, and the dual-task march, off by default |
 | `voice.py` | Renou's voice: Kokoro, or the Mac's own voice if it isn't downloaded; on the mic, openWakeWord for "hey jarvis", then Vosk for the commands |
+| `understand.py` | What someone meant, out of the words that were heard: how loosely they may say it, and when |
 | `screen.py` | Decides what the TV says and shows, and which commands work right now, as plain data |
 | `web.py` | Sends that and the camera picture to the TV page, and only the words to Renou's buttons. This computer only, at a secret address that changes every run |
 | `web/` | The TV: `index.html`, `page.js`, `style.css`, `dial.js` for the dial and `figure.js` for the coach. Renou and the room: `room.html`, `room.js`, `room.css`. Shared: `link.js`, `renou.css`, `brand.css`. `FEED_MODE` in config: `video`, or `skeleton`/`silhouette` for a drawn figure |
@@ -321,7 +334,7 @@ in the plan without saving video. Delete `runs/` after the build.
 
 ## Tests
 
-`python -m pytest tests -q` runs 369 tests:
+`python -m pytest tests -q` runs 430 tests:
 
 - `test_screen.py` (35): the TV, buttons, voice and commands
 - `test_steady.py` (7): the steadying
@@ -330,9 +343,12 @@ in the plan without saving video. Delete `runs/` after the build.
 - `test_sessions.py` (41): the two everyday sessions and their exercises
 - `test_no_chair.py` (13): the session without a chair
 - `test_one_more_minute.py` (14): the offer of another minute
-- `test_unfinished.py` (129): what happens when something isn't finished or someone isn't well, changing about the chair, setting up, results and sending
+- `test_unfinished.py` (131): what happens when something isn't finished or someone isn't well, changing about the chair, setting up, results and sending
 - `test_programme.py` (28): sessions that only move on when clicked, what gets harder or easier, and the health questions while setting up
 - `test_tape.py` (15): test mode: everything on one clock, recordings that were cut off, and that none of it happens without `--test`
+- `test_voice_first.py` (43): what someone can say and how loosely, Renou not being taken for a person, and what changes without a microphone
+- `test_first_recording.py` (11): what went wrong in the first real recording, 1 January 2027: one microphone for everything, Renou not answering itself, sitting down told apart from leaning in, and a camera that's already open
+- `test_layout.py` (5): no text over other text, measured in a hidden Chrome. Skipped without Chrome
 - `test_logic.py` (56): logic, with the simulated person: full sessions in both spaces, with and without legs in view; every exercise against a known truth; balance breaks; a step during reaching; quick turns, early ones and ones that stop short; a turn that can't be timed; a jittery camera; standing still not counted as steps; pausing, skipping, and record/replay
 
 These prove the logic follows its rules, not that it matches real people. The plan's real tests
@@ -355,11 +371,17 @@ These prove the logic follows its rules, not that it matches real people. The pl
 
 - **Not tried on a real TV yet**, including `--tv` opening the two windows on the right displays. If the TV window opens on the Mac,
   drag it across and press `f`.
-- Voice commands have only been tested with four of the Mac's own voices: 79 of 80 heard, and none set off by 77 lines of ordinary chat and
-  Renou's own speech. Real older voices, across a room, with the TV talking, will do worse. Test with `voice.py --test-commands`.
-- A command only counts on its own ("skip", not "let's skip this one"), and it's hard to hear one while Renou is talking. The buttons always work.
+- **Voice has only been tried with the Mac's own voices, never with a real person across a room.** With wordings and voices it hadn't been tuned on (1 January 2027), Renou understood
+  81% of 236 answers in a quiet room, got 2 of them wrong, and ignored 84 of 88 lines of chat. With a fan's hum and some echo added it understood 50%, and one of the four voices hardly at all.
+  The wordings it missed were added afterwards. A speech model five times the size did no better. So write down what people really say, and add it to `ALSO_SAY` in `config.py`. Try it with `voice.py --test-commands`.
+- The speech library (Vosk 0.3.44) crashed a few times in a test that made a new recogniser for every sentence. Renou makes one and keeps it, and that ran through four hours of speech without a crash.
+- **Renou mostly can't hear someone who talks over it, not even "stop".** Measured on 1 January 2027: of 180 short requests mixed into Renou's own lines, none got through (a whole "hold on please" did once, right at the end of a line).
+  Loosening the rules doesn't help: about 1 in 10 would get through, and Renou's own "step" is sometimes heard as "stop". What would help is taking Renou's voice out of the microphone's sound (echo cancellation):
+  a first try on this Mac's own speaker made it about 14 dB quieter and let more through, but not "help". It needs to be built properly and tuned on the real TV. Until then: wait for a pause, or use the buttons, which always work.
 - "Foot moved" is acted on up to about a second after it's said, so a foot that moves right at the end of a 10 s hold can be missed.
-- Test mode was tried once with the real camera (one minute, 29 pictures a second). Nobody spoke, so **the microphone hasn't been checked with a voice yet**, close by or across a room.
+- In the first real recording (1 January 2027) the microphone stopped after 8 seconds, just as the wake word let go of it. Everything now shares one microphone that stays open, and it's opened again if it goes quiet.
+  Tried the same evening with the real microphone and loudspeaker: a whole 12-minute session on voice alone was recorded to the end, and nothing Renou said dropped out. The person was simulated, and answered with the Mac's own voices
+  from its own loudspeaker. **Not yet tried:** a real person's voice, from across a room, or with the sound coming from a TV.
 - The mic is now open during a session, not just while waiting for "hey jarvis". Sound is handled on this Mac and never kept, except in test mode, but tell people. Renou's "Listening" light shows when.
 - The new screen has been checked with the simulated person and with a fake camera feeding the real pose software (30 fps, nobody in
   the picture). It hasn't been tried with a real person, or from 2 m away with older adults.
@@ -369,9 +391,8 @@ These prove the logic follows its rules, not that it matches real people. The pl
 - The voice used to crackle when the Mac was busy. It now keeps 0.2 s of sound in hand (`SOUND_RESERVE_S`); if it's ever heard again on a slower Mac, raise that to 0.3.
 - The voice's sound is matched to nobody real. One of the parts it uses to work out pronunciation (espeak-ng) has a GPL licence, which matters if Renou is ever sold; the voice itself is Apache 2.0.
 - The rest length, the 30 seconds, is a guess. The dial only shows the measurements; it doesn't change them.
-- Not tried yet: the real built-in camera, real microphone input, macOS permission prompts, and the optional
-  chair check (`ultralytics` wasn't installed).
-- The shutter check looks for a dark or a flat, featureless picture. Try it with your actual sticky note or
+- Not tried yet: macOS permission prompts, and the optional chair check (`ultralytics` wasn't installed).
+- The check for something in front of the camera looks for a dark or a flat, featureless picture. Try it with your actual sticky note or
   cover; `pose_source.py --preview` shows the two numbers and says COVERED.
 - Counting steps from sway needs checking first. Compare it with a hand count in 10 recorded tries, and keep "about" unless
   at least 8 of them are within 10%.

@@ -230,12 +230,12 @@ def draw_session(frame, session):
         if session.paused == "helper":
             return message("Paused", L.TROUBLE[session.trouble], camera_on=True)
         if session.paused == "covered":
-            return message("Paused", "The camera is covered. Uncover it to start this part again.")
+            return message("Paused", L.SHUT)
         return message("Paused", "Take your time. Press the button to start this part again.",
                        camera_on=not frame.covered)
     if step.name == "idle":
         return message("Hello", session.idle_text, camera_on=not frame.covered, foot=session.idle_foot)
-    if step.name in ("where", "uncover", "cover"):
+    if step.name in ("where", "goodbye"):
         return message(step.title, step.hud.caption, camera_on=not frame.covered)
     if step.name == "results":
         return results(session.rows)

@@ -98,10 +98,11 @@ TRACKER_TIDY = 1800            # [GUESS] about a minute
 TRACKER_MAX = 6000             # over 3 minutes: longer than any one exercise, so none is interrupted
 MIN_VISIBILITY = 0.5           # [GUESS] keypoints below this count as not seen
 
-# Shutter. A dark picture OR a flat one (light glowing through a sticky note) counts as covered.
+# Something in front of the camera. A dark picture OR a flat one (light glowing through a sticky note) counts as covered.
 COVER_BRIGHTNESS = 25.0        # [GUESS] mean grey level, 0-255
 COVER_CONTRAST = 12.0          # [GUESS] standard deviation of grey level
 COVER_HOLD_S = 0.5             # must stay covered/uncovered this long
+GOODBYE_S = 5.0                # the goodbye stays up at least this long
 
 # Steadying the tracked body (steady.py). Lower CUTOFF = smoother but laggier; higher BETA = less lag when moving
 STEADY_CUTOFF_TRUNK = 1.2      # [GUESS] shoulders and hips, Hz
@@ -136,8 +137,11 @@ TOUCH_DEPTH = 0.30             # [GUESS] bodies differing more in size (this is 
 
 # ---- Voice ---------------------------------------------------------------
 VOICE = "af_heart"             # try "af_bella" (American) or "bf_emma" (British); then run setup_models.py again
-VOICE_SPEED = 0.7              # 158 words a minute, measured. 0.95 was 221: too fast to follow for someone hard of hearing
-VOICE_PAUSE_S = 0.6            # breath between sentences
+# Slower than about 0.85 and the voice breaks up inside words, as if it stutters: at 0.7 there were three times as many holes of
+# 60 ms or more as at 0.9. So the words are spoken at nearly their own speed, and the time to follow them comes from the pauses
+VOICE_SPEED = 0.9
+VOICE_COMMA_S = 0.25           # a comma is this much longer than the voice makes it
+VOICE_PAUSE_S = 0.7            # breath between sentences
 SIM_VOICE_RATE = 13            # characters a second, about as fast as the real voice
 SOUND_RESERVE_S = 0.2          # sound kept ready for the loudspeaker, up to 0.3; raise it if the voice ever crackles
 SOUND_IDLE_S = 5.0             # let go of the loudspeaker after this long without a word
@@ -149,54 +153,109 @@ WAKE_WORD = "hey_jarvis"       # ready-made openWakeWord model
 WAKE_PHRASE = "Hey Jarvis"     # how it's written on screen
 WAKE_THRESHOLD = 0.5
 WAKE_COOLDOWN_S = 2.0
-# Once a session has begun, no wake word is needed: say what's written on the TV. The words on the TV are
-# also the words on Renou's buttons. These are other ways to say the same thing; `screen.py` decides which
-# work when. Every word must be one the speech model knows.
+# Voice is how Renou is used, and the buttons are there for when that doesn't work. Once a session has begun, no wake word
+# is needed. What the TV offers can be said as it's written, and these are other ways to say the same thing. `screen.py` decides
+# which work when, and `understand.py` takes off the politeness. Every word must be one the speech model knows.
+# First, what a word often sounds like to the speech model when it's said by itself. These only count when they're all that was said
+SOUNDS_LIKE = {"help": ["helper", "a helper"], "chest pain": ["just pain"], "stop": ["start", "start now"]}
+_PARTS = ["knee", "hip", "back", "shoulder", "leg", "foot", "ankle", "neck", "arm", "wrist", "hand", "side"]
 ALSO_SAY = {
-    "Just me": ["yes", "yeah", "yes i am", "i'm alone", "on my own", "i'm on my own", "nobody"],
-    "Someone's with me": ["no", "someone is with me", "i have a helper"],
-    "Pause": ["stop", "wait", "hold on", "i'm tired", "i need a rest"],
-    "Stay seated": ["yes", "yeah", "yes please", "stay sitting", "i can't stand", "i can't"],
-    "I'll try again": ["no", "try again"],
-    "Louder": ["speak up", "i can't hear you", "a bit louder"],
-    "Quieter": ["not so loud", "a bit quieter"],
-    "Carry on": ["continue", "keep going", "start", "okay", "i'm ready"],
-    "Start now": ["start", "i'm ready"],
-    "Keep going": ["yes", "yes please", "yeah", "okay", "sure", "another minute", "one more minute"],
-    "That's enough": ["no", "no thank you", "no thanks", "stop", "i'm done", "leave it there"],
-    "Try again": ["yes", "yes please", "yeah", "okay", "sure", "again"],
-    "Move on": ["no", "no thank you", "no thanks", "stop", "leave it there", "i'm tired"],
-    "I'm all right": ["i'm fine", "i'm okay", "okay", "yes", "yes i'm fine", "yes i'm all right"],
-    "I need help": ["help", "help help", "help me", "please help", "please help me", "i've fallen", "i've fallen over", "i fell", "i fell over", "get help",
-                    "call someone", "get someone", "i'm hurt", "i'm not all right", "i'm not okay"],
-    "I'm dizzy": ["i feel dizzy", "i feel unwell", "i don't feel well", "i feel faint", "i feel sick", "i'm going to faint"],
-    "My chest hurts": ["chest pain", "i have chest pain", "my heart hurts", "i can't breathe", "i can't get my breath"],
-    "I'm out of breath": ["i'm breathless", "i need to get my breath back", "let me get my breath back"],
-    "I fell": ["yes", "yeah", "yes i did", "yes i fell", "i did"],
-    "I didn't fall": ["no", "no i didn't", "i did not"],
-    "It's easier": ["much easier", "yes", "yeah", "yes it is", "i'm fine", "i'm all right"],
-    "Yes": ["yeah", "yes i do", "yes i have", "i do", "i have"],
-    "No": ["no i don't", "no i haven't", "i don't", "i haven't"],
-    "I've told them": ["yes", "yeah", "i have", "yes i have", "i told them"],
-    "Not yet": ["no", "no not yet", "no i haven't", "no it isn't", "not really"],
-    "It hurts": ["that hurts", "my knee hurts", "my hip hurts", "my back hurts", "my shoulder hurts", "my leg hurts"],
-    "Say that again": ["pardon", "what", "what was that", "repeat that", "can you repeat that", "can you say that again", "say it again"],
+    "Just me": ["yes", "yeah", "yep", "yes i am", "i'm alone", "on my own", "i'm on my own", "by myself", "i'm by myself", "nobody", "nobody else", "nobody is with me", "no one is with me",
+                "nobody is here", "no one is here", "nobody's here", "there's nobody here", "only me", "it's only me", "just myself", "all alone", "i'm all alone", "all on my own",
+                "i'm all on my own", "i am alone", "i am on my own", "i live alone", "no one else", "nobody here",
+                "no one here but me", "nobody here but me", "i'm here by myself", "i'm here on my own"],
+    "Someone's with me": ["no", "nope", "no i'm not", "someone is with me", "someone is here", "someone's here", "i have a helper", "i'm not alone", "i'm not on my own", "is here with me",
+                          "is with me", "here with me", "is here", "there's someone with me", "my friend is here", "i've got company", "i have company", "i've got someone here",
+                          "i have someone here", "come round", "come over"],
+    "Pause": [*SOUNDS_LIKE["stop"], "stop", "stop stop", "stop it", "wait", "wait a minute", "hold on", "hang on", "one moment", "i'm tired", "i need a rest", "i need a break",
+              "take a break", "i need to rest", "can i rest", "i need to sit down", "i want to sit down", "can i sit down", "let me sit down", "i have to sit down", "give me a minute",
+              "give me a moment", "just a minute", "just a moment"],
+    "Stay seated": ["yes", "yeah", "yep", "yes please", "yes it is", "stay sitting", "stay in my chair", "i can't stand", "i can't", "i'd rather sit", "i'll stay sitting", "i'll stay here"],
+    "I'll try again": ["no", "nope", "no it isn't", "try again", "i'll try", "let me try", "i can stand"],
+    "Louder": ["speak up", "i can't hear you", "a bit louder", "turn it up", "can you speak up", "i can't hear", "can't hear you", "i didn't hear you"],
+    "Quieter": ["not so loud", "a bit quieter", "turn it down", "too loud",
+                "you're too loud", "you are too loud", "that's too loud", "it's too loud"],
+    "Carry on": ["continue", "keep going", "start", "start again", "okay", "i'm ready", "go on", "let's go", "go ahead", "ready", "ready to go", "ready to go on", "i'm ready to go",
+                 "i'm ready to go on", "i'm ready to carry on", "let's continue", "resume", "i can go on", "i'm okay now", "i'm all right now",
+                 "get started", "let's start", "let's get started", "let's keep going"],
+    "Start now": ["start", "i'm ready", "let's go", "go ahead", "next", "carry on", "ready", "ready to go", "ready to start", "i'm ready to go", "i'm ready to start", "ready when you are",
+                  "go on", "keep going",
+                  "get started", "let's start", "let's get started"],
+    "Keep going": ["yes", "yes please", "yeah", "yep", "okay", "sure", "another minute", "one more minute", "one more", "let's do it", "go on", "go on then", "why not", "i'll keep going",
+                   "i can do more", "a bit more", "carry on"],
+    "That's enough": ["no", "nope", "no thank you", "no thanks", "stop", "i'm done", "leave it there", "not today", "i'm tired", "that's plenty", "i've had enough", "no more",
+                      "i'm finished", "not now"],
+    "Try again": ["yes", "yes please", "yeah", "yep", "okay", "sure", "again", "one more time", "another go", "have another go", "let's do it", "go on", "go on then", "why not",
+                  "try it again", "i'll try again", "let me try again", "i'll have another go", "give it another go", "i'll give it another go", "one more", "one more go"],
+    "Move on": ["no", "nope", "no thank you", "no thanks", "stop", "leave it there", "leave it", "that's enough", "not today", "i'm tired", "next", "next one", "next exercise",
+                "the next one", "i've had enough", "no more", "i can't", "skip it", "go to the next one"],
+    "I'm all right": ["i'm fine", "i'm okay", "okay", "yes", "yeah", "yep", "yes i am", "yes i'm fine", "yes i'm okay", "yes i'm all right", "all right", "i'm good", "i am fine",
+                      "i am okay", "don't worry", "yes don't worry", "yes i'm good", "no problem"],
+    "I need help": [*SOUNDS_LIKE["help"], "help", "help help", "help me", "please help", "please help me", "i've fallen", "i've fallen over", "i fell", "i fell over", "get help",
+                    "call someone", "get someone", "i'm hurt", "i'm not all right", "i'm not okay", "i can't get up", "no i'm not", "i need some help", "i need a hand", "someone help me",
+                    "somebody help me", "can someone help me", "call for help", "call an ambulance", "i'm stuck", "not really", "not very well", "no not really", "no i've fallen",
+                    "i can't move",
+                    "need help"],
+    "I'm dizzy": ["i feel dizzy", "i'm feeling dizzy", "i feel unwell", "i don't feel well", "i feel faint", "i feel sick", "i'm going to faint", "i feel funny", "i feel ill",
+                  "i'm feeling unwell", "i'm not feeling well", "i don't feel right", "i don't feel good", "my head is spinning", "the room is spinning", "i'm light headed",
+                  "i feel light headed"],
+    "My chest hurts": [*SOUNDS_LIKE["chest pain"], "chest pain", "i have chest pain", "my heart hurts", "i can't breathe", "i can't get my breath", "pain in my chest", "pains in my chest",
+                       "my chest is tight", "my chest feels tight", "pressure in my chest", "my chest is hurting",
+                       "my chest"],
+    "I'm out of breath": ["i'm breathless", "i need to get my breath back", "let me get my breath back", "i'm short of breath", "i need to catch my breath", "let me catch my breath",
+                          ],
+    "I fell": ["yes", "yeah", "yep", "yes i did", "yes i fell", "i did"],
+    "I didn't fall": ["no", "nope", "no i didn't", "i did not", "i didn't"],
+    "It's easier": ["much easier", "yes", "yeah", "yep", "yes it is", "i'm fine", "i'm all right"],
+    "Yes": ["yeah", "yep", "yes i do", "yes i have", "i do", "i have"],
+    "No": ["nope", "no i don't", "no i haven't", "i don't", "i haven't"],
+    "I've told them": ["yes", "yeah", "yep", "i have", "yes i have", "i told them"],
+    "Not yet": ["no", "nope", "no not yet", "no i haven't", "i haven't", "no it isn't", "not really"],
+    "It hurts": ["that hurts", "it's painful", "that's painful", "this hurts", "i'm in pain", "it's hurting", "it's sore", "my knees hurt", "my feet hurt", "my legs hurt", "my hands hurt",
+                 *(f"my {part} {hurts}" for part in _PARTS for hurts in ("hurts", "is hurting", "is sore", "aches")), *(f"pain in my {part}" for part in _PARTS)],
+    "Say that again": ["pardon", "what", "what was that", "repeat that", "can you repeat that", "can you say that again", "say it again", "what do i do", "what did you say",
+                       "i didn't catch that", "i didn't hear that", "can you repeat", "come again", "sorry what was that", "i don't understand"],
+    "What can I say": ["what can i do", "what are my options", "what are my choices", "what should i say", "what do i say"],
     "Go back": ["back"],
     "Send": ["send it", "send it to my phone"],
-    "Set up": ["set up"],
-    "Done": ["i'm done"],
-    "Skip": ["skip this", "skip it", "i can't do this", "i can't"],
-    "More rest": ["more time", "wait", "hold on", "i'm tired"],
-    "With my chair": ["yes", "yes please", "yeah", "okay", "sure", "with the chair", "my chair", "my chair please", "can i have my chair", "can i have my chair please"],
-    "Without it": ["no", "no thanks", "no thank you", "without", "without the chair"],
-    "Finish": ["finish here", "not now"],
+    "Set up": ["set up", "set me up", "find a new place"],
+    "Done": ["i'm done", "that's done", "it's done", "all done", "ready", "i'm ready", "that's it", "i'm finished", "okay"],
+    "Skip": ["skip this", "skip it", "skip this one", "skip that one", "i can't do this", "i can't do this one", "i can't", "move on", "next one", "next", "next exercise", "the next one",
+             "skip this exercise", "i don't want to", "i don't want to do this", "i don't want to do this one", "not this one", "leave this one", "leave it"],
+    "More rest": ["more time", "wait", "hold on", "i'm tired", "a bit longer", "a little longer", "i need more time", "not yet", "i'm not ready", "longer", "a longer rest",
+                  "i need a longer rest", "a bit more", "a little more", "another minute", "one more minute", "give me a minute", "give me another minute", "give me more time",
+                  "i need another minute", "wait a minute", "not ready",
+                  "not ready yet", "i'm not ready yet", "a little more rest", "a bit more rest", "some more rest"],
+    "With my chair": ["yes", "yes please", "yeah", "yep", "yes i would", "okay", "sure", "with the chair", "my chair", "can i have my chair", "i want my chair", "keep it", "keep my chair",
+                      "hold on", "hold on to my chair", "with it", "i'd like my chair", "i need my chair", "i need the chair", "i'll use my chair", "i'll use the chair", "use the chair",
+                      "i'll hold on", "i'd better hold on", "i think so", "yes i think so", "i want to hold on",
+                      "like the chair", "like my chair", "like that", "that would be safer"],
+    "Without it": ["no", "nope", "no thanks", "no thank you", "without", "without the chair", "without my chair", "go on without it", "i don't need it", "i don't need my chair",
+                   "i don't need the chair", "i'll do it without", "do it without", "i can do without", "i'll do without", "i'll manage", "i can manage", "i'll manage without",
+                   "i'll try without", "not today", "i don't think so"],
+    "Finish": ["finish here", "finish there", "finish for today", "finish now", "not now", "stop for today", "that's enough for today", "i'm done", "i'm done for today", "i'm finished",
+               "i'm finished for today", "i've finished", "i've had enough", "i've had enough for today", "that's all for today", "that's it for today", "no more today", "no more",
+               "stop here", "stop there"],
     "Foot moved": ["the foot moved"],
 }
+# Politeness, and the small words people begin with. Left off before looking a command up
+POLITE_BEFORE = ["please", "okay", "well", "oh", "um", "right", "and", "can we", "can you", "could we", "could you", "can i", "let's", "let's just", "let me", "i want to",
+                 "i'd like to", "i think i'd like to", "i need to", "i have to", "i think", "we can", "just", "i'd like", "i'll", "yes", "no", "hey", "so", "but", "oh no", "oh dear", "i am", "actually", "sorry"]
+# Small words that change nothing in between: "I'm a bit dizzy", "I'm very tired"
+SOFT = ["a bit", "a little", "a little bit", "very", "really", "quite", "so", "rather", "still"]
+# ...and a word by itself often comes back with one of these stuck to it ("is stop", "finish you")
+STRAY = ["a", "i", "let", "it", "is", "i'm", "you"]
+POLITE_AFTER = ["please", "now", "then", "today", "thank you", "thanks", "for now", "for a moment", "for a minute", "for a bit", "okay", "for today", "thank you very much", "again", "for me", "if you don't mind", "i think", "dear"]
 COMMAND_MODEL = "models/vosk-model-small-en-us-0.15"
 COMMAND_CONFIDENCE = 0.8       # [GUESS] 0-1, for the least certain word
+ANSWER_CONFIDENCE = 0.55       # [GUESS] ...for a plain yes or no, right after a question
+MUMBLED = 0.4                  # [GUESS] ...for one word in a phrase of three or more
+STOP_CONFIDENCE = 0.6          # [GUESS] ...for "stop": pausing for nothing does no harm
 HELP_CONFIDENCE = 0.5          # [GUESS] ...for "help", a chest that hurts and feeling dizzy, where a false alarm is better than a miss
 ECHO_S = 1.0                   # [GUESS] ignore a command in a sentence Renou is saying, or said this recently (the TV's speakers reach the
                                # mic). A person's answer takes longer: it's only heard half a second after they've finished it
+ECHO_TAIL_S = 0.15             # [GUESS] a word that began sooner than this after Renou stopped was Renou's own, a little late from the TV
+MIC_DEAD_S = 3.0               # the microphone is open but hasn't sent anything for this long: open it again
 UNCLEAR_TIMES = 2              # "I didn't catch that" at most this often for one question
 LOUDNESS = [0.5, 0.75, 1.0, 1.5, 2.2, 3.0]     # "louder" and "quieter" go along these. Loud parts are rounded off, not cut
 LOUDNESS_FILE = "voice-cache/loudness.txt"     # remembered here
@@ -204,7 +263,10 @@ LOUDNESS_FILE = "voice-cache/loudness.txt"     # remembered here
 # ---- Calibration ---------------------------------------------------------
 CAL_STILL_S = 1.0
 CAL_SETTLE_S = 2.5             # [GUESS] time to sit or stand after the instruction, before looking
-SIT_DROP = 0.50                # [GUESS] shoulders this much lower than they've been = they've sat down. Recorded: over 1.0
+SIT_DROP = 0.70                # [GUESS] shoulders this much lower than they've just been = they've sat down. Recorded: over 1.0,
+SIT_WITHIN_S = 5.0             # [GUESS] ...and "just" is this long ago at most. Leaning in to the Mac and walking away from it looked like 0.5 to 0.68
+SIT_LEGS_S = 2.0               # [GUESS] legs seen standing this recently still count: at the edge of the picture, knees come and go
+SEAT_HELD_S = 0.7              # [GUESS] asked to stand up, and instead they're this much lower for this long: that's the seat, and it was wrong before
 SIT_THIGH = 0.60               # [GUESS] no such drop, and knees this far below the hips = still standing. Recorded: 0.62-0.80
 CAL_STILL_TOL = 0.10           # [GUESS] movement allowed while "still", torso-lengths
 STAND_MIN_RISE = 0.40          # [GUESS] standing hips must be this far above seated, torso-lengths

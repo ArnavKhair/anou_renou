@@ -10,11 +10,11 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-scene="idle">
-<!-- Nothing here can be clicked. Everything is done by voice or with the buttons on Renou. -->
+<!-- Nothing here can be clicked. Everything is done by talking, or with the buttons on Renou if that doesn't work. -->
 <div id="tv-safe">
   <section id="stage">
     <canvas id="view"></canvas>
-    <div id="lens" aria-hidden="true"><div class="slab"><div class="eye"><i class="glass"></i><i class="led"></i><i class="cover"></i></div><svg class="way" viewBox="0 0 96 24"><path d="M94 10H26V2L2 12l24 10v-8h68z"/></svg><i class="knob"></i><i class="key"></i><i class="key"></i><i class="key"></i></div></div>
+    <div id="lens" aria-hidden="true"><div class="slab"><div class="eye"><i class="glass"></i><i class="led"></i><i class="cover"></i></div><i class="knob"></i><i class="key"></i><i class="key"></i><i class="key"></i></div></div>
   </section>
 
   <div id="dial" class="window"><canvas id="ring"></canvas><div id="count"><small id="about" hidden>about</small><b id="big"></b><span id="unit"></span></div><p id="clock"></p></div>
@@ -26,11 +26,11 @@
     <div id="status"><p id="camera"><i></i><span>Camera covered</span></p></div>
   </section>
   <p id="caption" class="window" role="status"></p>
-  <div id="legend"><p id="heard" role="status"></p><span id="helper"></span><div id="panel"><span id="how"></span><ul id="ways"></ul></div></div>
+  <div id="legend"><p id="heard" role="status"></p><span id="helper"></span><div id="panel"><div id="talk"><i class="ear"><b></b><b></b><b></b></i><span id="how"></span></div><ul id="ways"></ul></div></div>
 
   <ul id="who">
-    <li class="space"><canvas id="me"></canvas><p><i class="cap space"></i><span>Just me</span></p><small></small></li>
-    <li class="more"><canvas id="us"></canvas><p><i class="cap more"></i><span>Someone’s with me</span></p><small></small></li>
+    <li class="space"><canvas id="me"></canvas><p><i class="cap space"></i><strong>“Yes”</strong><span>Just me</span></p><small></small></li>
+    <li class="more"><canvas id="us"></canvas><p><i class="cap more"></i><strong>“No”</strong><span>Someone’s with me</span></p><small></small></li>
   </ul>
 
   <canvas id="spot"></canvas>

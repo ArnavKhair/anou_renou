@@ -113,11 +113,7 @@ class SimPerson:
             self.covered_until = self.t + self.cover_at[2]
             self.cover_at = None
             return True
-        if step.name == "uncover":
-            return session.step_age(self.t) < 1.5           # takes a moment to reach the camera
-        if step.name == "cover":
-            return session.step_age(self.t) > 2.0
-        return step.name in ("idle", "doctor", "where")
+        return False
 
     def _startle(self, session, kp):
         """A stumble drops the shoulders by a third of a torso for a moment; after a fall they stay down."""
@@ -172,7 +168,7 @@ class SimPerson:
             self.arm = (160.0, 0.0)
         if name == "reach":
             return self._hide(self._side(1.0, 0.0, self._reach(step) if running else None))
-        if session.space == "large" and name in ("idle", "uncover", "sit", "stand", "chair_stand", "tug"):
+        if session.space == "large" and name in ("idle", "sit", "stand", "chair_stand", "tug"):
             return self._hide(self._side(self.rise, dx))
         if running and step.name in ("step_test", "dual_task", "short_march"):
             self._march(step)

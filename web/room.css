@@ -44,6 +44,7 @@ button:focus-visible { outline: .25rem solid #3f3734; outline-offset: .35rem; }
 .light { position: absolute; inset: 1rem; border-radius: 50%; border: .5rem solid #6c625b; transition: border-color .4s; pointer-events: none; }   /* it lies over the button, so clicks must pass through */
 .lit .light { border-color: #ffffff; }
 [data-scene=idle] .light { animation: wait 3.6s infinite ease-in-out; }
+.hearing .light { animation: wait .7s infinite ease-in-out; }
 @keyframes wait { 50% { border-color: #6c625b; } }
 .key.space button { width: 11.6rem; height: 11.6rem; background: var(--cta); color: var(--cta-ink); box-shadow: 0 .4rem 0 #6c2b00; }
 .key.space button svg { width: 4rem; height: 4rem; }
